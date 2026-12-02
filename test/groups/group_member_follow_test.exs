@@ -43,6 +43,27 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
              "a closed group grants nothing through visibility, so membership is the only thing that can convey following, and members who unfollow must be able to follow again"
     end
 
+    # each closed group's follow grant sits in the group's own custom ACL, with its creator as caretaker, so a creator of several closed groups has several ACLs of the same caretaker and stereotype; the merge of duplicate stereotype circles must not take them for duplicates
+    test "merging duplicate stereotype circles keeps the follow grant of every closed group" do
+      creator = Fake.fake_user!()
+      member = Fake.fake_user!()
+
+      _earlier = closed_group(creator)
+      group = closed_group(creator)
+
+      {:ok, circle} = Bonfire.Boundaries.Scaffold.Groups.members_circle(group)
+      Circles.add_to_circles(member, circle, skip_boundary_check: true)
+
+      assert :follow in Queries.permitted_verbs_on(member, group, [:follow]),
+             "control: may follow"
+
+      merge = Bonfire.Boundaries.Scaffold.DuplicateStereotypeCirclesDataMigration
+      merge.migrate(Bonfire.Common.Repo.all(merge.base_query()))
+
+      assert :follow in Queries.permitted_verbs_on(member, group, [:follow]),
+             "the later group's custom ACL was deleted as a duplicate"
+    end
+
     test "a stranger may not follow a closed group" do
       creator = Fake.fake_user!()
       stranger = Fake.fake_user!()

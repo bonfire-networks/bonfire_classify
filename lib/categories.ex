@@ -41,6 +41,8 @@ defmodule Bonfire.Classify.Categories do
       {"Follow", @federation_type},
       {"Join", @federation_type},
       {"Leave", @federation_type},
+      # undoing a `Join` of a group is leaving it, claimed by what was joined because events' answers undo a `Join` too
+      {"Undo", {"Join", @federation_type}},
       # a remote group answering a local person's `Join`, claimed by the answered activity's type the way `Follows` claims `{"Accept", "Follow"}`
       {"Accept", "Join"},
       {"Reject", "Join"},
@@ -3555,13 +3557,7 @@ defmodule Bonfire.Classify.Categories do
           end
 
         "Leave" ->
-          with {:ok, _} = ok <- leave_group(follower, group) do
-            if Bonfire.Social.Graph.Follows.following?(follower, group) and
-                 not sent_own_follow?(activity, object),
-               do: Bonfire.Social.Graph.Follows.unfollow(follower, group, incoming: true)
-
-            ok
-          end
+          receive_leave(follower, group, activity, object)
       end
       |> link_membership_records(activity)
       |> maybe_accept_activity(type, group, activity)
@@ -3569,6 +3565,39 @@ defmodule Bonfire.Classify.Categories do
       # not a group hosted here: its members are its own instance's to decide, so only what its origin vouches for is copied
       {:cancel, _} = cancelled -> receive_mirror_membership(type, actor, object, cancelled)
       other -> other
+    end
+  end
+
+  # An `Undo` of a `Join` of a group is a `Leave` of it. The activity is the `Undo` and its object the `Join` that is undone, so the group is the one that `Join` named.
+  def ap_receive_activity(actor, %{data: %{"type" => "Undo"}} = activity, %{
+        data: %{"type" => "Join", "object" => joined}
+      }) do
+    with group_ap_id when is_binary(group_ap_id) <- ActivityPub.Object.get_ap_id(joined),
+         {:ok, group_object} <- ActivityPub.Actor.get_cached(ap_id: group_ap_id),
+         {:ok, follower} <- Bonfire.Federate.ActivityPub.AdapterUtils.return_pointable(actor) do
+      case group_from_ap_object(group_object, follower) do
+        {:ok, group} ->
+          receive_leave(follower, group, activity, group_object)
+
+        {:cancel, _} = cancelled ->
+          receive_mirror_membership("Leave", actor, group_object, cancelled)
+
+        other ->
+          other
+      end
+    else
+      _ ->
+        {:no_federation_module_match, "an Undo of a Join of something that is no group of ours"}
+    end
+  end
+
+  defp receive_leave(follower, group, activity, group_object) do
+    with {:ok, _} = ok <- leave_group(follower, group) do
+      if Bonfire.Social.Graph.Follows.following?(follower, group) and
+           not sent_own_follow?(activity, group_object),
+         do: Bonfire.Social.Graph.Follows.unfollow(follower, group, incoming: true)
+
+      ok
     end
   end
 
