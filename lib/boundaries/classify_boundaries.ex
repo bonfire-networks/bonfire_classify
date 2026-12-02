@@ -611,7 +611,7 @@ defmodule Bonfire.Classify.Boundaries do
 
     # every write of a group's dimensions comes through here (creation via `init_boundaries/4`, edits via `replace/4`), so this is the one check: a slug the dimension doesn't offer grants nothing, and a group given one would exist without that boundary at all. `:participation` is exempt, since `maybe_apply_participation_custom/3` takes a CIRCLE ID there
     with :ok <-
-           validate_dim_slugs(
+           Bonfire.Boundaries.Dimensions.validate_slugs(
              membership: membership,
              visibility: visibility,
              default_content_visibility: default_content_visibility
@@ -625,13 +625,6 @@ defmodule Bonfire.Classify.Boundaries do
 
       {:ok, {active_slugs, visibility, participation, default_content_visibility}}
     end
-  end
-
-  defp validate_dim_slugs(dims) do
-    Enum.find_value(dims, :ok, fn {dim, slug} ->
-      if slug not in Bonfire.Boundaries.Presets.dimension_slug_order(dim),
-        do: error(slug, "Not an available option for #{dim}")
-    end)
   end
 
   @doc """
@@ -1118,19 +1111,11 @@ defmodule Bonfire.Classify.Boundaries do
   defp remove_current_dim_acls(group, creator) do
     current = Bonfire.Boundaries.Presets.group_dimension_slugs(group)
 
-    acls_to_remove =
-      [current.membership, current.visibility, current.participation]
-      |> Enum.reject(&is_nil/1)
-      |> Bonfire.Boundaries.Presets.acls_from_preset_boundary_names()
-      |> Enum.uniq()
-
-    case acls_to_remove do
-      [] ->
-        :ok
-
-      acls ->
-        with {_count, _} <- Controlleds.remove_acls(group, acls, acting_as(creator)), do: :ok
-    end
+    Bonfire.Boundaries.Dimensions.remove_slugs(
+      group,
+      [current.membership, current.visibility, current.participation],
+      acting_as(creator)
+    )
   end
 
   # Reconciles the :activity_pub circle's deny on the group with its visibility, in both directions. A nonfederated visibility slug (those starting with "nonfederated", derived from config keys) gets an explicit `:cannot_read` deny, which keeps the group unfederated even if AP has a read path elsewhere; any other slug has that deny lifted.
