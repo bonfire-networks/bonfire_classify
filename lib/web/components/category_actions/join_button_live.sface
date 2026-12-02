@@ -3,7 +3,14 @@
   {#if @combined}
     <div class="flex items-center gap-3">
       {#if @my_membership == nil and current_user_id(@__context__)}
-        <button type="button" disabled class="btn btn-sm btn-disabled">{l("Loading…")}</button>
+        {!-- same box as the Join button, so the row doesn't jump --}
+        <button type="button" disabled aria-busy="true" class={@class || "btn btn-primary btn-sm", "btn-disabled"}>
+          <span class="grid text-center">
+            <span class="col-start-1 row-start-1" data-sizer={lc("verb: action", "Join", [], :bonfire_classify)} aria-hidden="true" />
+            <span class="col-start-1 row-start-1" data-sizer={l("Request to join")} aria-hidden="true" />
+            <span class="col-start-1 row-start-1 sr-only">{l("Loading…")}</span>
+          </span>
+        </button>
       {#elseif @membership == "invite_only" and @my_membership != true}
         <StatefulComponent
           id={ComponentID.new(
@@ -43,9 +50,19 @@
           class={@class || "btn btn-primary btn-sm"}
         >
           {!-- {if @membership == "on_request", do: l("Request to join"), else: l("Join")} --}
-          {if @membership == "on_request",
-            do: l("Request to join"),
-            else: lc("verb: action", "Join", [], :bonfire_classify)}
+          {!-- the other label as a sizer, so the width matches the placeholder --}
+          <span class="grid text-center">
+            <span class="col-start-1 row-start-1">{if @membership == "on_request",
+                do: l("Request to join"),
+                else: lc("verb: action", "Join", [], :bonfire_classify)}</span>
+            <span
+              class="col-start-1 row-start-1"
+              data-sizer={if @membership == "on_request",
+                do: lc("verb: action", "Join", [], :bonfire_classify),
+                else: l("Request to join")}
+              aria-hidden="true"
+            />
+          </span>
         </button>
 
         <button
