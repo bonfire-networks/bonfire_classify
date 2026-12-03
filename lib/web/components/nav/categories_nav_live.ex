@@ -12,18 +12,23 @@ defmodule Bonfire.Classify.Web.CategoriesNavLive do
     type = Bonfire.Classify.Category
 
     if current_user do
+      likes = maybe_module(Bonfire.Social.Likes)
+      follows = maybe_module(Bonfire.Social.Graph.Follows)
+
       favs =
-        Bonfire.Social.Likes.list_my(current_user: current_user, limit: limit, object_types: type)
+        (likes &&
+           likes.list_my(current_user: current_user, limit: limit, object_types: type))
         |> debug()
         |> e(:edges, [])
         |> Enum.map(&e(&1, :edge, :object, nil))
 
       # |> debug("TESTTTT")
       followed =
-        Bonfire.Social.Graph.Follows.list_my_followed(current_user,
-          limit: limit,
-          type: type
-        )
+        (follows &&
+           follows.list_my_followed(current_user,
+             limit: limit,
+             type: type
+           ))
         |> e(:edges, [])
         |> Enum.map(&e(&1, :edge, :object, nil))
 

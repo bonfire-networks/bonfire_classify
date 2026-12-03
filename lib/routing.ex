@@ -217,7 +217,9 @@ defmodule Bonfire.Classify.Routing do
       when context_type in [:topic, :group] and not is_nil(context) do
     if Keyword.get(opts, :join, true), do: ensure_author_can_post(author, context, group_id)
 
-    Bonfire.Social.Tags.maybe_auto_boost(author, context, post, Keyword.delete(opts, :join))
+    if tags = maybe_module(Bonfire.Social.Tags),
+      do: tags.maybe_auto_boost(author, context, post, Keyword.delete(opts, :join))
+
     :ok
   rescue
     e ->

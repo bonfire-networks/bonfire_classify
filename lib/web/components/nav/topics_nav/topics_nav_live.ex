@@ -4,12 +4,15 @@ defmodule Bonfire.Classify.Web.TopicsNavLive do
   def update(assigns, socket) do
     params = e(assigns, :__context__, :current_params, %{})
 
+    follows = maybe_module(Bonfire.Social.Graph.Follows)
+
     followed =
-      Bonfire.Social.Graph.Follows.list_my_followed(
-        current_user(assigns) || current_user(socket),
-        pagination: %{limit: 500},
-        type: Bonfire.Classify.Category
-      )
+      follows &&
+        follows.list_my_followed(
+          current_user(assigns) || current_user(socket),
+          pagination: %{limit: 500},
+          type: Bonfire.Classify.Category
+        )
 
     followed_categories =
       followed

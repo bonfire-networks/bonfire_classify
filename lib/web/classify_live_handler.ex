@@ -159,9 +159,11 @@ defmodule Bonfire.Classify.LiveHandler do
   defp group_pins(_group, nil), do: %{instance: false, sidebar: false, can_pin_instance: false}
 
   defp group_pins(group, current_user) do
+    pins = maybe_module(Bonfire.Social.Pins)
+
     %{
-      instance: Bonfire.Social.Pins.pinned?(:instance, group),
-      sidebar: Bonfire.Social.Pins.pinned?(current_user, group),
+      instance: !!(pins && pins.pinned?(:instance, group)),
+      sidebar: !!(pins && pins.pinned?(current_user, group)),
       can_pin_instance: Bonfire.Boundaries.can?(current_user, :mediate, :instance)
     }
   end
@@ -208,8 +210,12 @@ defmodule Bonfire.Classify.LiveHandler do
 
   # the ⋯ menu's pin states (instance, and the viewer's sidebar) can change in another tab or by another admin
   defp subscribe_to_pins(socket) do
-    if user_id = current_user_id(socket),
-      do: PubSub.subscribe(Bonfire.Social.Pins.group_pins_topics(user_id), socket)
+    pins = maybe_module(Bonfire.Social.Pins)
+
+    user_id = current_user_id(socket)
+
+    if pins && user_id,
+      do: PubSub.subscribe(pins.group_pins_topics(user_id), socket)
 
     socket
   end
@@ -253,6 +259,8 @@ defmodule Bonfire.Classify.LiveHandler do
              |> repo().maybe_preload(parent_category: [:character])
              |> e(:parent_category, nil)
 
+      social = maybe_module(Bonfire.Social)
+
       cond do
         category.id == maybe_apply(Bonfire.Label.Labels, :top_label_id, []) ->
           {:ok,
@@ -260,7 +268,7 @@ defmodule Bonfire.Classify.LiveHandler do
            |> redirect_to(~p"/labels")}
 
         # a guest sees a remote group on its own instance, as a guest opening a remote person's profile does (`Bonfire.Me.Profiles.LiveHandler`): our mirror is for people signed in here, who can act on it from here
-        is_nil(current_user) and not Bonfire.Social.is_local?(category) ->
+        is_nil(current_user) and not is_nil(social) and not social.is_local?(category) ->
           {:ok,
            redirect_to(socket, canonical_url(category),
              type: :maybe_external,
@@ -647,18 +655,6 @@ defmodule Bonfire.Classify.LiveHandler do
      )}
   end
 
-  # Lets whoever may update a group reach its settings past the gate a viewer who may not read it gets, so that a moderator or editor who lost read is not locked out of the page that could give it back. Asked only for a group's settings when the viewer is on the preview: one boundary query there, none on any other page load.
-  defp settings_gate_exempt?(socket, "settings") do
-    e(assigns(socket), :view_mode, :full) == :preview and
-      e(assigns(socket), :type, nil) == :group and
-      Bonfire.Classify.ensure_update_allowed(
-        current_user(socket),
-        e(assigns(socket), :category, nil)
-      ) not in [nil, false]
-  end
-
-  defp settings_gate_exempt?(_socket, _tab), do: false
-
   def handle_params(params, _url, socket) do
     debug("default tab or live_action")
 
@@ -672,6 +668,18 @@ defmodule Bonfire.Classify.LiveHandler do
       socket
     )
   end
+
+  # Lets whoever may update a group reach its settings past the gate a viewer who may not read it gets, so that a moderator or editor who lost read is not locked out of the page that could give it back. Asked only for a group's settings when the viewer is on the preview: one boundary query there, none on any other page load.
+  defp settings_gate_exempt?(socket, "settings") do
+    e(assigns(socket), :view_mode, :full) == :preview and
+      e(assigns(socket), :type, nil) == :group and
+      Bonfire.Classify.ensure_update_allowed(
+        current_user(socket),
+        e(assigns(socket), :category, nil)
+      ) not in [nil, false]
+  end
+
+  defp settings_gate_exempt?(_socket, _tab), do: false
 
   defp assign_category_feed(socket, feed_id, tab, extra_filters \\ []) do
     {feed_name, filters} = Keyword.pop(extra_filters, :feed_name, nil)
@@ -952,8 +960,9 @@ defmodule Bonfire.Classify.LiveHandler do
     with true <-
            Bonfire.Classify.ensure_update_allowed(current_user, category) ||
              {:error, :not_permitted},
+         objects when not is_nil(objects) <- maybe_module(Bonfire.Social.Objects),
          {:ok, _} <-
-           Bonfire.Social.Objects.reset_preset_boundary(
+           objects.reset_preset_boundary(
              current_user,
              category,
              e(assigns(socket), :boundary_preset, nil) || e(params, "boundary_preset", nil),
@@ -1158,7 +1167,12 @@ defmodule Bonfire.Classify.LiveHandler do
       {:noreply,
        socket
        |> assign_flash(:info, l("Background image changed!"))
-       |> assign(src: Bonfire.Files.BannerUploader.remote_url(uploaded_media))
+       |> assign(
+         src:
+           if(banner_uploader = maybe_module(Bonfire.Files.BannerUploader),
+             do: banner_uploader.remote_url(uploaded_media)
+           )
+       )
        #  |> assign_global(assign_field, deep_merge(user, %{profile: %{image: uploaded_media}}) |> debug)
        |> send_self_global(
          {assign_field, deep_merge(object, %{profile: %{image: uploaded_media}})}

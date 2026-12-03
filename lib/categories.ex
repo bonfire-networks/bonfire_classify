@@ -91,9 +91,10 @@ defmodule Bonfire.Classify.Categories do
 
       {:ok, _moderators, group_id} ->
         # served by the rule that decides whether the group declares the collection at all: the URL is predictable, so a group that hides its moderators must not serve them either
-        if Bonfire.Federate.ActivityPub.AdapterUtils.moderators_collection_ap_id(group_id),
-          do: moderators(group_id),
-          else: []
+        if (adapter_utils = maybe_module(Bonfire.Federate.ActivityPub.AdapterUtils)) &&
+             adapter_utils.moderators_collection_ap_id(group_id),
+           do: moderators(group_id),
+           else: []
 
       _ ->
         []
@@ -277,12 +278,15 @@ defmodule Bonfire.Classify.Categories do
   defp topic_choices_for(_user, topics, :boundaries),
     do: %{topics: topics, on_ids: [], needs_follow_ids: []}
 
-  defp topic_choices_for(user, topics, :follow),
-    do: %{
+  defp topic_choices_for(user, topics, :follow) do
+    follows = maybe_module(Bonfire.Social.Graph.Follows)
+
+    %{
       topics: topics,
-      on_ids: Bonfire.Social.Graph.Follows.followed_ids(user, topics),
+      on_ids: if(follows, do: follows.followed_ids(user, topics), else: []),
       needs_follow_ids: []
     }
+  end
 
   defp topic_choices_for(user, topics, :bell) do
     on_ids = belled_ids(user, topics)
@@ -297,7 +301,10 @@ defmodule Bonfire.Classify.Categories do
   defp topic_choices_for(user, topics, :unfollow) do
     # a Follow still waiting for a topic hosted elsewhere to answer is stopped too: `Follows.unfollow/3` withdraws it, as the topic's own Follow button does
     followed =
-      Bonfire.Social.Graph.Follows.followed_ids(user, topics) ++
+      if(follows = maybe_module(Bonfire.Social.Graph.Follows),
+        do: follows.followed_ids(user, topics),
+        else: []
+      ) ++
         requested_follow_ids(user, topics)
 
     %{topics: Enum.filter(topics, &(id(&1) in followed)), on_ids: [], needs_follow_ids: []}
@@ -309,10 +316,12 @@ defmodule Bonfire.Classify.Categories do
   end
 
   defp requested_follow_ids(user, topics) do
-    Bonfire.Social.Requests.get_pending!(user, Bonfire.Data.Social.Follow, topics,
-      skip_boundary_check: true
-    )
-    |> Enum.map(& &1.edge.object_id)
+    if requests = maybe_module(Bonfire.Social.Requests) do
+      requests.get_pending!(user, Bonfire.Data.Social.Follow, topics, skip_boundary_check: true)
+      |> Enum.map(& &1.edge.object_id)
+    else
+      []
+    end
   end
 
   defp belled_ids(user, topics),
@@ -322,17 +331,22 @@ defmodule Bonfire.Classify.Categories do
   defp needing_follow_to_bell(user, topics, on_ids) do
     topics = repo().maybe_preload(topics, character: [:peered])
 
-    case Enum.reject(topics, &(Bonfire.Social.is_local?(&1) or id(&1) in on_ids)) do
+    social = maybe_module(Bonfire.Social)
+    follows = maybe_module(Bonfire.Social.Graph.Follows)
+    requests = maybe_module(Bonfire.Social.Requests)
+
+    # without Bonfire.Social there is no federation, so nothing is mirrored
+    case Enum.reject(topics, &(is_nil(social) or social.is_local?(&1) or id(&1) in on_ids)) do
       [] ->
         []
 
       remote ->
-        followed = Bonfire.Social.Graph.Follows.followed_ids(user, remote)
+        followed = if follows, do: follows.followed_ids(user, remote), else: []
 
         remote
         |> Enum.reject(&(id(&1) in followed))
         # one query each, for the few mirrored topics not followed
-        |> Enum.reject(&Bonfire.Social.Requests.requested?(user, Bonfire.Data.Social.Follow, &1))
+        |> Enum.reject(&(requests && requests.requested?(user, Bonfire.Data.Social.Follow, &1)))
         |> Enum.map(&id/1)
     end
   end
@@ -355,15 +369,17 @@ defmodule Bonfire.Classify.Categories do
         &(id(&1) in topic_ids and id(&1) not in on_ids and id(&1) not in needs_follow_ids)
       )
 
+    follows = maybe_module(Bonfire.Social.Graph.Follows)
+
     case {mode, topics} do
       {_, []} ->
         :ok
 
       {:follow, _} ->
-        Bonfire.Social.Graph.Follows.batch_follow(user, topics)
+        if follows, do: follows.batch_follow(user, topics)
 
       {:unfollow, _} ->
-        Enum.each(topics, &Bonfire.Social.Graph.Follows.unfollow(user, &1))
+        if follows, do: Enum.each(topics, &follows.unfollow(user, &1))
 
       {:bell, _} ->
         Enum.each(
@@ -448,7 +464,9 @@ defmodule Bonfire.Classify.Categories do
         do: sync_remote_moderators(group, declarations[:attributed_to], opts)
 
       # the mark its origin declares (only the origin sets it on a mirror). The image update that `AdapterUtils.create_remote_actor/1` makes right after carries no declarations, so this is the only place a new mirror gets it
-      Bonfire.Social.Objects.set_sensitivity(group, declarations[:sensitive] == true)
+      if objects = maybe_module(Bonfire.Social.Objects),
+        do: objects.set_sensitivity(group, declarations[:sensitive] == true)
+
       maybe_set_type(group, remote_type(declarations))
     end
   end
@@ -797,11 +815,13 @@ defmodule Bonfire.Classify.Categories do
 
         :error ->
           e(category, :type, nil) == :topic and
-            Bonfire.Social.Objects.any_sensitive?(e(attrs, :parent_category, nil))
+            ((objects = maybe_module(Bonfire.Social.Objects)) != nil and
+               objects.any_sensitive?(e(attrs, :parent_category, nil)))
       end
 
     with true <- sensitive?,
-         {:ok, category} <- Bonfire.Social.Objects.set_sensitivity(category, true) do
+         objects when not is_nil(objects) <- maybe_module(Bonfire.Social.Objects),
+         {:ok, category} <- objects.set_sensitivity(category, true) do
       category
     else
       _ -> category
@@ -1034,7 +1054,7 @@ defmodule Bonfire.Classify.Categories do
   # end
   #
   # def remote_moderation_authority?(actor, object, group_ap_id) when is_binary(group_ap_id) do
-  #   case Bonfire.Federate.ActivityPub.AdapterUtils.get_character_by_ap_id(group_ap_id) do
+  #   case adapter_utils().get_character_by_ap_id(group_ap_id) do
   #     {:ok, group} ->
   #       may_trigger_resync?(actor, group) and object_in_group?(object, group)
   #
@@ -1148,11 +1168,13 @@ defmodule Bonfire.Classify.Categories do
 
   def sync_remote_moderators(group, attributed_to, opts) do
     with {:ok, circle} <- moderators_circle(group) do
+      adapter_utils = maybe_module(Bonfire.Federate.ActivityPub.AdapterUtils)
+
       moderators =
         attributed_to
         |> moderator_ap_ids(opts)
         |> Enum.flat_map(fn ap_id ->
-          case Bonfire.Federate.ActivityPub.AdapterUtils.get_or_fetch_character_by_ap_id(ap_id) do
+          case adapter_utils && adapter_utils.get_or_fetch_character_by_ap_id(ap_id) do
             {:ok, character} ->
               [character]
 
@@ -1220,7 +1242,7 @@ defmodule Bonfire.Classify.Categories do
   # only a group we mirror has an origin to re-sync from
   defp mirrored_group_of(%Category{} = group) do
     group = repo().maybe_preload(group, character: [:peered])
-    if Bonfire.Social.is_local?(group), do: nil, else: group
+    if local?(group), do: nil, else: group
   end
 
   defp mirrored_group_of(object) do
@@ -1291,7 +1313,7 @@ defmodule Bonfire.Classify.Categories do
   def maybe_sync_remote_children(%Category{} = group, opts) do
     # not while this group is being made as the parent of a child still being made (`remote_parent/2`): its children include that one, which syncing would make first, so its own creation then makes it again. Synced on its next trigger
     with [] <- Process.get(:remote_parents_chain, []),
-         false <- Bonfire.Social.is_local?(group),
+         false <- local?(group),
          {:ok, %{data: %{"narrower" => narrower}}} when is_binary(narrower) <-
            ActivityPub.Actor.get_cached(pointer: group),
          true <- remote_children_sync_due?(group) do
@@ -1470,15 +1492,19 @@ defmodule Bonfire.Classify.Categories do
         memberships
 
       remaining_ids ->
-        Bonfire.Social.Requests.get_pending!(
-          subject,
-          Bonfire.Boundaries.Verbs.get_id!(:join),
-          remaining_ids,
-          preload: false,
-          skip_boundary_check: true
-        )
-        |> Map.new(&{e(&1, :edge, :object_id, nil), :requested})
-        |> Map.merge(memberships)
+        if requests = maybe_module(Bonfire.Social.Requests) do
+          requests.get_pending!(
+            subject,
+            Bonfire.Boundaries.Verbs.get_id!(:join),
+            remaining_ids,
+            preload: false,
+            skip_boundary_check: true
+          )
+          |> Map.new(&{e(&1, :edge, :object_id, nil), :requested})
+          |> Map.merge(memberships)
+        else
+          memberships
+        end
     end
   end
 
@@ -1638,12 +1664,44 @@ defmodule Bonfire.Classify.Categories do
     |> maybe_filter_origin(origin)
   end
 
+  # without Bonfire.Social there is no federation, so everything is local
+  defp local?(object) do
+    if social = maybe_module(Bonfire.Social), do: social.is_local?(object), else: true
+  end
+
+  # the ActivityPub adapter's helpers, only reached while handling federation, where the module is always present: without it the call fails here rather than at the call site
+  defp adapter_utils, do: maybe_module(Bonfire.Federate.ActivityPub.AdapterUtils)
+
+  defp ap_local?(object) do
+    if utils = adapter_utils(), do: utils.is_local?(object), else: true
+  end
+
+  defp federate_outgoing?(group) do
+    if outgoing = maybe_module(Bonfire.Federate.ActivityPub.Outgoing),
+      do: outgoing.federate_outgoing?(group),
+      else: false
+  end
+
+  defp following?(user, group) do
+    if follows = maybe_module(Bonfire.Social.Graph.Follows),
+      do: follows.following?(user, group),
+      else: false
+  end
+
+  defp requested?(user, type, object) do
+    if requests = maybe_module(Bonfire.Social.Requests),
+      do: requests.requested?(user, type, object),
+      else: false
+  end
+
   defp followed_ids_query(user) do
-    Bonfire.Social.Graph.Follows.query([subjects: user],
-      skip_boundary_check: true,
-      preload: :skip
-    )
-    |> select([edge: edge], edge.object_id)
+    if follows = maybe_module(Bonfire.Social.Graph.Follows) do
+      follows.query([subjects: user],
+        skip_boundary_check: true,
+        preload: :skip
+      )
+      |> select([edge: edge], edge.object_id)
+    end
   end
 
   @doc """
@@ -1723,7 +1781,7 @@ defmodule Bonfire.Classify.Categories do
           {:ok, Map.put(joined(), :encircle_id, id(encircled))}
 
         # already waiting: pressing Join sends both a `Follow` and a `Join` (for software that reads either), and a group that reviews joins reads each as asking to join, so whichever arrives second finds the first request rather than making another, as a member joining again finds their membership
-        Bonfire.Social.Requests.requested?(
+        requested?(
           current_user,
           Bonfire.Boundaries.Verbs.get_id!(:join),
           group
@@ -1757,8 +1815,9 @@ defmodule Bonfire.Classify.Categories do
         end
       )
 
-    with {:ok, _request} <-
-           Bonfire.Social.Requests.request(
+    with requests when not is_nil(requests) <- maybe_module(Bonfire.Social.Requests),
+         {:ok, _request} <-
+           requests.request(
              current_user,
              Bonfire.Boundaries.Verbs.get_id!(:join),
              group,
@@ -1801,11 +1860,17 @@ defmodule Bonfire.Classify.Categories do
     # for `maybe_sync_remote_children/1` below (an id is passed through as it is, and not synced)
     group_or_id = repo().maybe_preload(group_or_id, character: [:peered])
 
-    case Bonfire.Social.Graph.Follows.maybe_follow(
-           current_user,
-           group_or_id,
-           roster_follow_opts(group_or_id) ++ opts
-         ) do
+    follows = maybe_module(Bonfire.Social.Graph.Follows)
+
+    case follows &&
+           follows.maybe_follow(
+             current_user,
+             group_or_id,
+             roster_follow_opts(group_or_id) ++ opts
+           ) do
+      nil ->
+        {:error, :not_found}
+
       # the edge's id travels with the answer so an AP caller can tie it to the activity that caused it
       {:ok, %Bonfire.Data.Social.Follow{id: id} = follow} ->
         # a group we mirror may list topics and subgroups nobody here has met yet
@@ -1827,7 +1892,9 @@ defmodule Bonfire.Classify.Categories do
   The reverse of `follow_group/3`, and its own function rather than a bare `Follows.unfollow/3` because the reverse direction is where side effects accumulate, as `leave_group/3` unpinning from the sidebar already shows, and there is nowhere to put them on a pass-through.
   """
   def unfollow_group(current_user, group_or_id, opts \\ []) do
-    Bonfire.Social.Graph.Follows.unfollow(current_user, group_or_id, opts)
+    if follows = maybe_module(Bonfire.Social.Graph.Follows),
+      do: follows.unfollow(current_user, group_or_id, opts)
+
     {:ok, %{following: false}}
   end
 
@@ -1847,7 +1914,7 @@ defmodule Bonfire.Classify.Categories do
              verbs: {:any, [:see, :read, :request]}
            ),
          # an existing follower is restating the same choice, so there is nothing to do and nothing to widen. Membership needs no query of its own: `join_group/3` is idempotent, so a member who was not following simply gets their own membership reported back
-         false <- Bonfire.Social.Graph.Follows.following?(current_user, group),
+         false <- following?(current_user, group),
          {:ok, followed} <- follow_group(current_user, group, opts) do
       case join_group(current_user, group, opts) do
         {:ok, joined} -> {:ok, Map.merge(followed, joined)}
@@ -1876,8 +1943,9 @@ defmodule Bonfire.Classify.Categories do
     with {:ok, group} <- join_request_group(admin, request_or_id),
          group = repo().maybe_preload(group, character: [:peered]),
          # deleted once accepted, as a follow request is: that also removes its notification from any open feed, so the row cannot be accepted twice
+         requests when not is_nil(requests) <- maybe_module(Bonfire.Social.Requests),
          {:ok, follow} <-
-           Bonfire.Social.Requests.accept_and_delete(request_or_id, join_verb, accept_opts),
+           requests.accept_and_delete(request_or_id, join_verb, accept_opts),
          requester = e(follow, :edge, :subject, nil) || e(follow, :edge, :subject_id, nil),
          {:ok, circle} <- members_circle(group) do
       if requester do
@@ -1920,12 +1988,14 @@ defmodule Bonfire.Classify.Categories do
 
   # Pressing Join asks to join AND follow (`join_and_follow_group/3`). Where the group's visibility grants non-members no `:follow`, the follow waits as its own request beside the join, so accepting the join settles it too.
   defp maybe_follow_after_join(requester, group, opts) do
-    case Bonfire.Social.Requests.get(requester, Bonfire.Data.Social.Follow, group,
-           skip_boundary_check: true
-         ) do
+    requests = maybe_module(Bonfire.Social.Requests)
+    follows = maybe_module(Bonfire.Social.Graph.Follows)
+
+    case requests &&
+           requests.get(requester, Bonfire.Data.Social.Follow, group, skip_boundary_check: true) do
       # the requester is told once, of the join: its follow half says nothing of its own
-      {:ok, request} ->
-        Bonfire.Social.Graph.Follows.accept(request, Keyword.put(opts, :notify_requester, false))
+      {:ok, request} when not is_nil(follows) ->
+        follows.accept(request, Keyword.put(opts, :notify_requester, false))
 
       _ ->
         follow_as_member(requester, group)
@@ -1934,12 +2004,13 @@ defmodule Bonfire.Classify.Categories do
 
   # Only someone here has a notifications feed to tell, and only a join they could not make themself was waiting for an answer (one boundary query), so a group that was open to them tells them nothing they did not see happen
   defp joiner_to_tell?(joiner, group) do
-    Bonfire.Social.is_local?(joiner) and not Bonfire.Boundaries.can?(joiner, :join, group)
+    local?(joiner) and not Bonfire.Boundaries.can?(joiner, :join, group)
   end
 
   # One moderation record with the joiner as its subject: it is in the group's log, and in the joiner's notifications, as the same row. An activity cannot be made with the group as its object, since it is keyed by the id of the object that carries it
   defp tell_joiner_they_joined(joiner, group) do
-    Bonfire.Social.Moderations.record(joiner, :join, group, scope: group, notify: [joiner])
+    if moderations = maybe_module(Bonfire.Social.Moderations),
+      do: moderations.record(joiner, :join, group, scope: group, notify: [joiner])
   end
 
   # the first attempt, which took the group's own id for the activity:
@@ -1961,13 +2032,15 @@ defmodule Bonfire.Classify.Categories do
 
     member = repo().maybe_preload(member, character: [:peered])
 
-    if member && not Bonfire.Social.Graph.Follows.following?(member, group),
+    follows = maybe_module(Bonfire.Social.Graph.Follows)
+
+    if follows && member && not following?(member, group),
       do:
-        Bonfire.Social.Graph.Follows.follow(
+        follows.follow(
           member,
           group,
           roster_follow_opts(group) ++
-            [skip_boundary_check: true, incoming: not Bonfire.Social.is_local?(member)]
+            [skip_boundary_check: true, incoming: not local?(member)]
         )
   end
 
@@ -2005,7 +2078,9 @@ defmodule Bonfire.Classify.Categories do
   @doc "Leave a group, unfollowing and removing from the members circle."
   def leave_and_unfollow_group(current_user, group_or_id, opts \\ []) do
     with {:ok, left} <- leave_group(current_user, group_or_id, opts) do
-      Bonfire.Social.Graph.Follows.unfollow(current_user, group_or_id, opts)
+      if follows = maybe_module(Bonfire.Social.Graph.Follows),
+        do: follows.unfollow(current_user, group_or_id, opts)
+
       {:ok, Map.put(left, :following, false)}
     end
   end
@@ -2039,7 +2114,7 @@ defmodule Bonfire.Classify.Categories do
       tell_remote_group? =
         remote_group_to_tell?(group, opts) and
           (Bonfire.Boundaries.Circles.is_encircled_by?(current_user, circle) or
-             Bonfire.Social.Requests.requested?(
+             requested?(
                current_user,
                Bonfire.Boundaries.Verbs.get_id!(:join),
                group
@@ -2057,9 +2132,10 @@ defmodule Bonfire.Classify.Categories do
       cancel_join_request(current_user, group)
 
       # a follow outlives membership only where the group still lets a non-member follow; in a members-only group it was a member's privilege, so it goes with the membership
-      if Bonfire.Social.Graph.Follows.following?(current_user, group) and
+      if (follows = maybe_module(Bonfire.Social.Graph.Follows)) &&
+           following?(current_user, group) &&
            not Bonfire.Boundaries.can?(current_user, :follow, group),
-         do: Bonfire.Social.Graph.Follows.unfollow(current_user, group, incoming: true)
+         do: follows.unfollow(current_user, group, incoming: true)
 
       if tell_remote_group?, do: federate_membership(current_user, :leave, group)
       if was_member?, do: tell_members_of_leave(group, current_user)
@@ -2074,16 +2150,17 @@ defmodule Bonfire.Classify.Categories do
   end
 
   # names this module because `Outgoing` finds one from `{verb, object_type}`, and nothing claims `{:join, :group}`
-  defp federate_membership(current_user, verb, group),
-    do:
-      Bonfire.Social.maybe_federate(current_user, verb, group, nil, federation_module: __MODULE__)
+  defp federate_membership(current_user, verb, group) do
+    if social = maybe_module(Bonfire.Social),
+      do: social.maybe_federate(current_user, verb, group, nil, federation_module: __MODULE__)
+  end
 
   # `group` has `character: [:peered]` preloaded by the caller where it binds it (`join_group/3`, `leave_group/3`)
   # A group hosted here telling the servers of its remote members about a change to who is in it, as a group on Mobilizon does for its own: the activity is addressed to the group's members collection, which nothing on our side expands, so the remote members are in `bcc`, and each of their servers hears of it once. Nothing is sent from a group that does not federate or is hosted elsewhere, nor (but for a removal of a remote person) when there is no remote member to tell: costing one query for them, none else with no remote member.
   # `group` has `character: [:peered]` preloaded by the caller where it binds it
   defp member_audience(group, except_ap_ids \\ []) do
-    with true <- Bonfire.Social.is_local?(group),
-         true <- Bonfire.Federate.ActivityPub.Outgoing.federate_outgoing?(group) == true,
+    with true <- local?(group),
+         true <- federate_outgoing?(group) == true,
          {:ok, group_actor} <- ActivityPub.Actor.get_cached(pointer: group),
          {:ok, circle} <- members_circle(group) do
       bcc =
@@ -2141,15 +2218,17 @@ defmodule Bonfire.Classify.Categories do
   defp send_join_accept(group, join) do
     joiner = e(join, :data, "actor", nil)
 
-    case member_audience(group, List.wrap(joiner)) do
+    outgoing = maybe_module(Bonfire.Federate.ActivityPub.Outgoing)
+
+    case outgoing && member_audience(group, List.wrap(joiner)) do
       {:ok, %{bcc: [_ | _] = bcc, members_url: members_url}} ->
-        Bonfire.Federate.ActivityPub.Outgoing.send_accept(group, join,
+        outgoing.send_accept(group, join,
           to: [joiner, members_url],
           bcc: bcc
         )
 
       _ ->
-        Bonfire.Federate.ActivityPub.Outgoing.send_accept(group, join)
+        if outgoing, do: outgoing.send_accept(group, join)
     end
   end
 
@@ -2226,7 +2305,7 @@ defmodule Bonfire.Classify.Categories do
 
   defp remote_group_to_tell?(group, opts) do
     # was `not Bonfire.Social.is_local?(repo().maybe_preload(group, character: [:peered]))`, which preloaded inside the call
-    opts[:incoming] != true and not Bonfire.Social.is_local?(group)
+    opts[:incoming] != true and not local?(group)
   end
 
   @doc """
@@ -2237,17 +2316,19 @@ defmodule Bonfire.Classify.Categories do
   def cancel_join_request(current_user, group_or_id) do
     join_verb = Bonfire.Boundaries.Verbs.get_id!(:join)
 
-    if Bonfire.Social.Requests.requested?(current_user, join_verb, group_or_id),
-      do: Bonfire.Social.Requests.unrequest(current_user, join_verb, group_or_id),
-      else: {:error, :not_found}
+    if (requests = maybe_module(Bonfire.Social.Requests)) &&
+         requested?(current_user, join_verb, group_or_id),
+       do: requests.unrequest(current_user, join_verb, group_or_id),
+       else: {:error, :not_found}
   end
 
   @doc """
   Silently decline a join request: it is marked ignored (so it can still be accepted later) and nothing is sent to the requester, who can ask again. Requires `:mediate` on the group, as `accept_join_request/3` does.
   """
   def ignore_join_request(admin, request_or_id, opts \\ []) do
-    with {:ok, _group} <- join_request_group(admin, request_or_id) do
-      Bonfire.Social.Requests.ignore(
+    with requests when not is_nil(requests) <- maybe_module(Bonfire.Social.Requests),
+         {:ok, _group} <- join_request_group(admin, request_or_id) do
+      requests.ignore(
         request_or_id,
         Keyword.merge([current_user: admin, skip_boundary_check: true], opts)
       )
@@ -2258,7 +2339,9 @@ defmodule Bonfire.Classify.Categories do
   defp join_request_group(admin, request_or_id) do
     join_verb = Bonfire.Boundaries.Verbs.get_id!(:join)
 
-    case Bonfire.Social.Requests.edge(request_or_id) do
+    requests = maybe_module(Bonfire.Social.Requests)
+
+    case requests && requests.edge(request_or_id) do
       %{table_id: ^join_verb, object_id: group_id} ->
         maybe_fetch_with_verb(admin, :mediate, group_id)
 
@@ -2291,7 +2374,7 @@ defmodule Bonfire.Classify.Categories do
            opts[:skip_boundary_check] == true or moderates_instance?(admin) or
              {:error, :not_permitted},
          true <-
-           Bonfire.Social.is_local?(user) or
+           local?(user) or
              error(:not_local, "Only someone on this instance can be added to a group"),
          {:ok, circle} <- members_circle(group) do
       already_member? = Bonfire.Boundaries.Circles.is_encircled_by?(user, circle)
@@ -2327,7 +2410,7 @@ defmodule Bonfire.Classify.Categories do
   def remove_member(admin, group_or_id, user_or_id, _opts \\ []) do
     with {:ok, group} <- maybe_fetch_with_verb(admin, :mediate, group_or_id),
          group = repo().maybe_preload(group, character: [:peered]),
-         true <- Bonfire.Social.is_local?(group) or {:error, :hosted_elsewhere},
+         true <- local?(group) or {:error, :hosted_elsewhere},
          {:ok, user} <- Bonfire.Common.Needles.get(user_or_id, current_user: admin),
          user = repo().maybe_preload(user, character: [:peered]),
          {:ok, circle} <- members_circle(group),
@@ -2336,9 +2419,9 @@ defmodule Bonfire.Classify.Categories do
 
       # read before anything is removed, as `leave_group/3` does: removing someone with no part in the group is noise, and must not send a `Reject`
       involved? =
-        member?(user, group) or Bonfire.Social.Graph.Follows.following?(user, group) or
-          Bonfire.Social.Requests.requested?(user, join_verb, group) or
-          Bonfire.Social.Requests.requested?(user, Bonfire.Data.Social.Follow, group)
+        member?(user, group) or following?(user, group) or
+          requested?(user, join_verb, group) or
+          requested?(user, Bonfire.Data.Social.Follow, group)
 
       was_member? = member?(user, group)
 
@@ -2348,10 +2431,13 @@ defmodule Bonfire.Classify.Categories do
 
         Bonfire.Boundaries.Circles.remove_from_circles(user, [circle], skip_boundary_check: true)
         if was_member?, do: tell_members_of_removal(admin, group, user)
-        Bonfire.Social.Graph.Follows.unfollow(user, group, current_user: user)
 
-        if Bonfire.Social.Requests.requested?(user, Bonfire.Data.Social.Follow, group),
-          do: Bonfire.Social.Requests.unrequest(user, Bonfire.Data.Social.Follow, group)
+        if follows = maybe_module(Bonfire.Social.Graph.Follows),
+          do: follows.unfollow(user, group, current_user: user)
+
+        if (requests = maybe_module(Bonfire.Social.Requests)) &&
+             requested?(user, Bonfire.Data.Social.Follow, group),
+           do: requests.unrequest(user, Bonfire.Data.Social.Follow, group)
 
         cancel_join_request(user, group)
 
@@ -2373,14 +2459,17 @@ defmodule Bonfire.Classify.Categories do
 
   # the person's own server holds the `Follow` and `Join` they sent as accepted, and only a reply changes that: a `Reject` ends an accepted follow on most software (Mastodon, Lemmy, PieFed, Pleroma, Akkoma, Mobilizon), and our own peers read `Reject` of a `Join`
   defp maybe_reject_remote_membership(group, user) do
-    with false <- Bonfire.Social.is_local?(user),
+    with false <- local?(user),
          {:ok, %{ap_id: user_ap_id}} <- ActivityPub.Actor.get_cached(pointer: user),
          {:ok, %{ap_id: group_ap_id}} <- ActivityPub.Actor.get_cached(pointer: group) do
+      outgoing = maybe_module(Bonfire.Federate.ActivityPub.Outgoing)
+
       for type <- ["Follow", "Join"],
           %{} = activity <- [
             ActivityPub.Object.fetch_latest_activity(user_ap_id, group_ap_id, type)
-          ] do
-        Bonfire.Federate.ActivityPub.Outgoing.send_reject(group, activity)
+          ],
+          outgoing do
+        outgoing.send_reject(group, activity)
       end
     end
   end
@@ -2395,23 +2484,29 @@ defmodule Bonfire.Classify.Categories do
     with {:ok, post} <- Bonfire.Common.Needles.get(post_or_id, current_user: current_user),
          {:ok, group} <- group_to_remove_from(current_user, group_or_id, post),
          :ok <- in_group(group, post) do
+      moderations = maybe_module(Bonfire.Social.Moderations)
+      boosts = maybe_module(Bonfire.Social.Boosts)
+
       if author_of?(group, post) do
         # in the group's feed by authorship rather than a boost, so there's nothing to unboost: it leaves the group by being deleted, the same way any delete is
-        Bonfire.Social.Objects.delete(post, current_user: current_user)
+        if objects = maybe_module(Bonfire.Social.Objects),
+          do: objects.delete(post, current_user: current_user),
+          else: {:error, :not_found}
       else
         group = repo().maybe_preload(group, character: [:peered])
 
         # one of our moderators removing it from a group hosted elsewhere: the removal goes to the group, and the group's echo of it is what removes it here (`Objects.ap_receive_activity/3`), so it is pending until then, unless asked to apply it now as well
-        pending? = Bonfire.Social.Moderations.moderating_elsewhere?(group, current_user)
+        pending? = !!(moderations && moderations.moderating_elsewhere?(group, current_user))
 
-        with {:ok, _} = done <-
-               if(pending? and not Bonfire.Social.Moderations.apply_now?(opts),
+        with true <- (moderations && boosts && true) || {:error, :not_found},
+             {:ok, _} = done <-
+               if(pending? and not moderations.apply_now?(opts),
                  do: {:ok, :pending},
-                 else: Bonfire.Social.Boosts.unboost(group, post)
+                 else: boosts.unboost(group, post)
                ),
              # the moderation log's record of it, a `hide` (reversible: the group can boost it again) in the group's log
              {:ok, record} <-
-               Bonfire.Social.Moderations.record(current_user, :hide, post,
+               moderations.record(current_user, :hide, post,
                  scope: group,
                  pending: pending?
                ) do
@@ -2424,7 +2519,7 @@ defmodule Bonfire.Classify.Categories do
 
   # A moderator taking someone's post out of the group also tells the threadiverse the way it understands, since it ignores the group's `Undo{Announce}`: a `Delete` by the moderator, marked a removal by its `summary`, which keeps the post, and points at its record (which is how the group's echo of it is known as ours). Only for one of OUR moderators acting on someone else's post: an author taking their own post out is not a moderation action, and a remote moderator's removal reached us as their own `Delete`, which is not ours to send again
   defp maybe_federate_removal(current_user, post, record) do
-    if not author_of?(current_user, post) and Bonfire.Social.is_local?(current_user) do
+    if not author_of?(current_user, post) and local?(current_user) do
       # the UI does not ask for a reason yet, so `Moderations.summary/2` falls back to `hide`'s default
       maybe_apply(
         Bonfire.Federate.ActivityPub.AdapterUtils,
@@ -2499,7 +2594,8 @@ defmodule Bonfire.Classify.Categories do
   defp in_group(group, post) do
     group_id = id(group)
 
-    if author_of?(group, post) or Bonfire.Social.Boosts.boosted?(group, post) or
+    if author_of?(group, post) or
+         !!((boosts = maybe_module(Bonfire.Social.Boosts)) && boosts.boosted?(group, post)) or
          match?({:ok, _, %{id: ^group_id}}, group_of_object(post)),
        do: :ok,
        else: {:error, :not_in_group}
@@ -2517,11 +2613,13 @@ defmodule Bonfire.Classify.Categories do
   end
 
   # Media has a direct `creator`, posts the `created` mixin: `preload_creator/2` loads whichever the object has
-  defp author_of?(current_user, object),
-    do:
-      not is_nil(id(current_user)) and
-        id(Bonfire.Social.Objects.object_creator(Bonfire.Social.Objects.preload_creator(object))) ==
-          id(current_user)
+  defp author_of?(current_user, object) do
+    objects = maybe_module(Bonfire.Social.Objects)
+
+    not is_nil(id(current_user)) and not is_nil(objects) and
+      id(objects.object_creator(objects.preload_creator(object))) ==
+        id(current_user)
+  end
 
   @doc """
   Promote a user to moderator of a group (moderator/admin only).
@@ -2536,7 +2634,7 @@ defmodule Bonfire.Classify.Categories do
          :ok <- hosted_here(group),
          # someone local is made a member below, but someone on another instance can't be made one by us (that takes their own `Follow` or `Join`), so they are promoted only once they are a member
          true <-
-           Bonfire.Social.is_local?(user) or member?(user, group) or
+           local?(user) or member?(user, group) or
              error(:not_member, "Only a member of the group can be made a moderator"),
          {:ok, circle} <- moderators_circle(group),
          {:ok, members} <- members_circle(group) do
@@ -2588,14 +2686,14 @@ defmodule Bonfire.Classify.Categories do
   @doc "Whether the group is hosted on this instance, rather than a mirror of one hosted elsewhere (where its moderators are managed, see `add_moderator/4`)."
   # `group` has `character: [:peered]` preloaded by the caller where it binds it
   # was `Bonfire.Social.is_local?(repo().maybe_preload(group, character: [:peered]))`, which preloaded inside the call
-  def hosted_here?(group), do: Bonfire.Social.is_local?(group)
+  def hosted_here?(group), do: local?(group)
 
   # tells the group's followers, so a peer's mirror need not wait for its next refetch. Only for our own groups: a local moderator of a mirrored group has to act at the origin instead
   defp maybe_federate_moderator_change(admin, verb, group, user) do
     # `group` is preloaded where `add_moderator/4` and `remove_moderator/4` bind it; was `is_local?(repo().maybe_preload(group, character: [:peered]))`
-    if Bonfire.Social.is_local?(group),
+    if (social = maybe_module(Bonfire.Social)) && local?(group),
       do:
-        Bonfire.Social.maybe_federate(admin, verb, group, nil,
+        social.maybe_federate(admin, verb, group, nil,
           federation_module: __MODULE__,
           moderator: user
         )
@@ -2604,9 +2702,9 @@ defmodule Bonfire.Classify.Categories do
   # tells the followers of the group a topic was made in, so a peer's mirror of the group shows it (`ap_publish_activity/4`). Only for our own groups, as for a moderator change
   defp maybe_federate_topic_added(creator, %Category{type: :topic} = topic, %Category{} = group) do
     # `group` is preloaded where `do_create/3` binds it as the parent; was `is_local?(repo().maybe_preload(group, character: [:peered]))`
-    if Bonfire.Social.is_local?(group),
+    if (social = maybe_module(Bonfire.Social)) && local?(group),
       do:
-        Bonfire.Social.maybe_federate(creator, :add, group, nil,
+        social.maybe_federate(creator, :add, group, nil,
           federation_module: __MODULE__,
           narrower: topic
         )
@@ -2621,7 +2719,7 @@ defmodule Bonfire.Classify.Categories do
         Bonfire.Boundaries.Circles.is_encircled_by?(current_user, circle)
 
       _ ->
-        Bonfire.Social.Graph.Follows.following?(current_user, group)
+        following?(current_user, group)
     end
   end
 
@@ -2732,7 +2830,7 @@ defmodule Bonfire.Classify.Categories do
     Bonfire.Common.Utils.maybe_apply(Bonfire.Me.Accounts, :is_admin?, [viewer],
       fallback_return: false
     ) == true and
-      Bonfire.Social.is_local?(group)
+      local?(group)
   end
 
   # a preview (`role: :preview_discover`) shows outsiders the group but not what is in it, and `members:private` shows them nothing
@@ -2845,7 +2943,10 @@ defmodule Bonfire.Classify.Categories do
           []
       end
     else
-      result = Bonfire.Social.Graph.Follows.list_followers(group_or_topic, opts)
+      result =
+        if follows = maybe_module(Bonfire.Social.Graph.Follows),
+          do: follows.list_followers(group_or_topic, opts),
+          else: []
 
       edges =
         e(result, :edges, result || [])
@@ -3070,8 +3171,11 @@ defmodule Bonfire.Classify.Categories do
   end
 
   # the sensitive mark (a content warning on the whole group), only when the attrs say something about it, so an edit of the name leaves it alone. `set_sensitivity/2` checks no permission: `update/4` did, above, and keeps a mirror's mark its origin's to set
-  defp maybe_set_sensitive(category, %{sensitive: sensitive}),
-    do: Bonfire.Social.Objects.set_sensitivity(category, sensitive in [true, "true", "on"])
+  defp maybe_set_sensitive(category, %{sensitive: sensitive}) do
+    if objects = maybe_module(Bonfire.Social.Objects),
+      do: objects.set_sensitivity(category, sensitive in [true, "true", "on"]),
+      else: {:ok, category}
+  end
 
   defp maybe_set_sensitive(category, _attrs), do: {:ok, category}
 
@@ -3387,6 +3491,12 @@ defmodule Bonfire.Classify.Categories do
     end
   end
 
+  def update_remote_actor(%{pointer_id: pointer_id}, params) do
+    with {:ok, cat} <- get(pointer_id, skip_boundary_check: true) do
+      update_remote_actor(cat, params)
+    end
+  end
+
   # A remote group's own declarations change over time: moderators come and go, and a community can flip `postingRestrictedToMods` or start requiring approval. Applying these only at creation would leave our mirror asserting whatever it declared the day we first saw it, which for the two flags means our boundaries drift out of step with the real community's rules. Lemmy re-syncs its moderators on every fetch for the same reason.
   defp reapply_remote_declarations(_cat, nil), do: :ok
 
@@ -3422,20 +3532,15 @@ defmodule Bonfire.Classify.Categories do
     )
 
     # its sensitive mark, which the origin may turn on or off, or stop sending (then off, as for its other declarations)
-    Bonfire.Social.Objects.set_sensitivity(cat, declarations[:sensitive] == true)
+    if objects = maybe_module(Bonfire.Social.Objects),
+      do: objects.set_sensitivity(cat, declarations[:sensitive] == true)
 
     # and what it is now, which it may have changed (eg. turning `postingRestrictedToMods` on or off): its declarations always win for a mirror
     maybe_set_type(cat, remote_type(declarations))
   end
 
-  def update_remote_actor(%{pointer_id: pointer_id}, params) do
-    with {:ok, cat} <- get(pointer_id, skip_boundary_check: true) do
-      update_remote_actor(cat, params)
-    end
-  end
-
   def format_actor(cat) do
-    Bonfire.Federate.ActivityPub.AdapterUtils.format_actor(cat, @federation_type)
+    adapter_utils().format_actor(cat, @federation_type)
   end
 
   # an `Add`/`Remove` on one of a group's collections: its `narrower` one for a topic made in it (`narrower:`), else its moderators one (`moderator:`)
@@ -3452,7 +3557,7 @@ defmodule Bonfire.Classify.Categories do
   # a topic made in the group: an `Add` of it to the group's `narrower` collection by whoever made it, which the group announces to its followers as it does a change to its moderators, so a mirror elsewhere shows the topic without waiting for its next sync. Only a topic the fediverse may see, by the rule the collection itself is served by (`collection_items/2`)
   defp publish_topic_added(subject, group, topic) do
     with true <-
-           Bonfire.Federate.ActivityPub.Outgoing.federate_outgoing?(group) == true ||
+           federate_outgoing?(group) == true ||
              {:ignore, "the group does not federate"},
          true <-
            Bonfire.Boundaries.can?(:activity_pub, :see, topic) == true ||
@@ -3471,10 +3576,10 @@ defmodule Bonfire.Classify.Categories do
   defp publish_moderator_change(subject, verb, group, opts) do
     # the outgoing gate checked the moderator who acted, not the group, so a nonfederated group would otherwise publish who moderates it
     with true <-
-           Bonfire.Federate.ActivityPub.Outgoing.federate_outgoing?(group) == true ||
+           federate_outgoing?(group) == true ||
              {:ignore, "the group does not federate"},
          target when is_binary(target) <-
-           Bonfire.Federate.ActivityPub.AdapterUtils.moderators_collection_ap_id(group) ||
+           adapter_utils().moderators_collection_ap_id(group) ||
              {:ignore, "the group does not publish its moderators"},
          {:ok, actor} <- ActivityPub.Actor.get_cached(pointer: subject),
          {:ok, moderator} <- ActivityPub.Actor.get_cached(pointer: opts[:moderator]) do
@@ -3543,7 +3648,7 @@ defmodule Bonfire.Classify.Categories do
   def ap_receive_activity(actor, %{data: %{"type" => type}} = activity, object)
       when type in ["Follow", "Join", "Leave"] do
     # the actor is resolved FIRST because the group is then fetched as them: `skip_boundary_check` has no business on an activity from a stranger, and a group they cannot see must be neither actable nor confirmed to exist by what comes back
-    with {:ok, follower} <- Bonfire.Federate.ActivityPub.AdapterUtils.return_pointable(actor),
+    with {:ok, follower} <- adapter_utils().return_pointable(actor),
          {:ok, group} <- group_from_ap_object(object, follower) do
       # the acts stay gated for the same reason: it is what refuses a `Join` to an `invite_only` group, wherever it came from
       case type do
@@ -3574,7 +3679,7 @@ defmodule Bonfire.Classify.Categories do
       }) do
     with group_ap_id when is_binary(group_ap_id) <- ActivityPub.Object.get_ap_id(joined),
          {:ok, group_object} <- ActivityPub.Actor.get_cached(ap_id: group_ap_id),
-         {:ok, follower} <- Bonfire.Federate.ActivityPub.AdapterUtils.return_pointable(actor) do
+         {:ok, follower} <- adapter_utils().return_pointable(actor) do
       case group_from_ap_object(group_object, follower) do
         {:ok, group} ->
           receive_leave(follower, group, activity, group_object)
@@ -3591,38 +3696,6 @@ defmodule Bonfire.Classify.Categories do
     end
   end
 
-  defp receive_leave(follower, group, activity, group_object) do
-    with {:ok, _} = ok <- leave_group(follower, group) do
-      if Bonfire.Social.Graph.Follows.following?(follower, group) and
-           not sent_own_follow?(activity, group_object),
-         do: Bonfire.Social.Graph.Follows.unfollow(follower, group, incoming: true)
-
-      ok
-    end
-  end
-
-  # What a group we only mirror hears of a person: their own `Leave` removes them, and a `Join` from someone on the group's host adds them to an open group (a moderated one waits for its moderator's `Accept`). Anything else stays refused as before. Applied to the circles directly, never through `join_group/3` or `leave_group/3`, so nothing is followed, pinned or sent.
-  defp receive_mirror_membership("Leave", person, %{data: %{"id" => group_ap_id}}, cancelled) do
-    with {:ok, group} <- mirrored_group_named(group_ap_id),
-         {:ok, person} <- Bonfire.Federate.ActivityPub.AdapterUtils.return_pointable(person) do
-      remove_from_member_circles(group, person)
-    else
-      _ -> cancelled
-    end
-  end
-
-  defp receive_mirror_membership("Join", person, %{data: %{"id" => group_ap_id}}, cancelled) do
-    with {:ok, group} <- mirrored_group_named(group_ap_id),
-         {:ok, person} <- Bonfire.Federate.ActivityPub.AdapterUtils.return_pointable(person),
-         true <- same_origin?(person, group) and join_mode(group) == "free" do
-      add_to_member_circles(group, person, "member")
-    else
-      _ -> cancelled
-    end
-  end
-
-  defp receive_mirror_membership(_type, _person, _group, cancelled), do: cancelled
-
   # The `Accept` of a join to a group we mirror that is not one of ours (Mobilizon sends it to the group's members, with the `Member` as its object), and a moderator's `Update` of a member's role: applied when the origin vouches for the actor (the group itself, or a listed moderator on its host), and for the group the `Member` names, if we mirror it.
   def ap_receive_activity(actor, %{data: %{"type" => type}}, %{
         data: %{"type" => "Member", "actor" => member_actor, "object" => group_ap_id} = member
@@ -3636,7 +3709,7 @@ defmodule Bonfire.Classify.Categories do
                "refusing a change to the members of a mirror from an actor its origin does not vouch for"
              ),
          {:ok, person} <-
-           Bonfire.Federate.ActivityPub.AdapterUtils.get_or_fetch_character_by_ap_id(
+           adapter_utils().get_or_fetch_character_by_ap_id(
              ActivityPub.Object.get_ap_id(member_actor)
            ) do
       apply_member_role(group, person, member["role"])
@@ -3661,9 +3734,7 @@ defmodule Bonfire.Classify.Categories do
            ActivityPub.Object.get_ap_id(member["object"]) == ActivityPub.Object.get_ap_id(origin) ||
              error(member, "the Member named by a removal is not of the group that sent it"),
          {:ok, person} <-
-           Bonfire.Federate.ActivityPub.AdapterUtils.get_character_by_ap_id(
-             ActivityPub.Object.get_ap_id(member["actor"])
-           ) do
+           adapter_utils().get_character_by_ap_id(ActivityPub.Object.get_ap_id(member["actor"])) do
       remove_from_member_circles(group, person)
     else
       other ->
@@ -3671,6 +3742,106 @@ defmodule Bonfire.Classify.Categories do
         other
     end
   end
+
+  # A group hosted elsewhere answering a local person's `Join`. The answer settles what our mirror recorded while waiting: `Accept` makes them a member and clears the pending request, `Reject` drops either. Sends nothing back (`incoming: true`), since the group already knows.
+  #
+  # The answered `Join` may be someone else's (a group telling its members it admitted a person whose `Join` it sent them): that is applied to our copy of its members, if the origin vouches for the answer.
+  def ap_receive_activity(
+        group,
+        %{data: %{"type" => type} = answer},
+        %{data: %{"type" => "Join", "actor" => joiner_ap_id} = join}
+      )
+      when type in ["Accept", "Reject"] do
+    # the answered `Join` is found by its id alone, so this is what stops a third party answering for a group the person asked to join: only the group, or a moderator it lists on its host, may
+    # was `ActivityPub.Object.get_ap_id(join["object"]) == answering`, which refused a moderator's answer too
+    with {:ok, mirror} <- mirrored_group_named(join["object"]),
+         true <-
+           vouched_by_origin?(group, mirror) ||
+             rejection_from_origin_host?(type, answer, group, mirror) ||
+             error(join, "refusing an answer to a Join from an actor it was not sent to"),
+         {:ok, joiner} <-
+           adapter_utils().get_or_fetch_character_by_ap_id(joiner_ap_id) do
+      if match?({:ok, %{local: true}}, ActivityPub.Actor.get_cached(pointer: joiner)) do
+        with {:ok, group} <- get(id(mirror), skip_boundary_check: true),
+             {:ok, _} = settled <- settle_join(joiner, group, type == "Accept") do
+          if type == "Accept", do: maybe_sync_remote_members(group, joiner)
+          settled
+        end
+      else
+        if type == "Accept",
+          do: add_to_member_circles(mirror, joiner, "member"),
+          else: remove_from_member_circles(mirror, joiner)
+      end
+    end
+  end
+
+  # Handles a change to who moderates a community, which arrives as an `Add` or `Remove` targeting the collection the community's `attributedTo` names.
+  #
+  # Applied as a MUTATION (the activity's `object` added to or removed from the moderators circle, with no collection read) when the origin vouches for it: the actor is the group itself, or a listed moderator on the group's host. Any other actor with standing (an account on the host, or a moderator listed on another host) only makes us re-read the collection, and what we then adopt is what the origin publishes rather than what the activity claimed. The re-syncs on creation, on every actor fetch and on a refused moderation action stay, so a delivery we missed is corrected.
+  #
+  # Commented out, as the mutation above is the path for an actor the origin vouches for:
+  # # Applied as a RE-SYNC of that collection rather than as a mutation: idempotent, self-correcting after a delivery we missed, and what we end up asserting is what the origin publishes rather than what an activity claimed. Lemmy itself re-syncs its whole list on every fetch.
+  #
+  # Three things are verified first, and all matter. The community must DECLARE the targeted collection as its own, since a collection cannot say whose it is (all three we captured are a bare `OrderedCollection`), so the group's own `attributedTo` is the only link and an activity naming an unrelated community fails it. It must be a group we MIRROR: who moderates a group hosted here is for its own moderators to say, not for an activity to rewrite. And the actor must have authority over that community, because otherwise a stranger could make us re-fetch on demand even though the state we adopt is the origin's.
+  #
+  # The activity's `target` is only the pointer to that collection (its id, pinned to the group's own `attributedTo` by the first check): what is read is the group's own, never a list written into the activity, which `Incoming` leaves as it is when it is not a bare URL.
+  def ap_receive_activity(actor, %{data: %{"type" => type} = data}, _object)
+      when type in ["Add", "Remove"] do
+    case group_declaring_collection(data, "narrower") do
+      %Category{} = group -> receive_narrower_change(actor, type, group, data)
+      nil -> receive_moderators_change(actor, data)
+    end
+  end
+
+  @doc """
+  Receives a group that arrives as the OBJECT of an activity, e.g. a `Create{Group}`.
+
+  That is the same thing as meeting its actor, with the same fields, policy flags and moderators, so it resolves through the actor path rather than mapping AS2 a second time. Mapping it here separately is what let the two drift: this clause used to pass the raw AS2 map through as `category:` with a hardcoded boundary, so a community that arrived this way had no name, no summary and none of its declared policy.
+  """
+  def ap_receive_activity(creator, activity, %{data: %{"id" => ap_id, "type" => type}} = object)
+      when is_binary(ap_id) and is_binary(type) do
+    if type in ActivityPub.Config.supported_actor_types() do
+      maybe_module(Bonfire.Federate.ActivityPub.Adapter).maybe_create_remote_actor(ap_id)
+    else
+      ap_receive_unrecognised(creator, activity, object)
+    end
+  end
+
+  def ap_receive_activity(creator, activity, object),
+    do: ap_receive_unrecognised(creator, activity, object)
+
+  defp receive_leave(follower, group, activity, group_object) do
+    with {:ok, _} = ok <- leave_group(follower, group) do
+      if (follows = maybe_module(Bonfire.Social.Graph.Follows)) &&
+           following?(follower, group) &&
+           not sent_own_follow?(activity, group_object),
+         do: follows.unfollow(follower, group, incoming: true)
+
+      ok
+    end
+  end
+
+  # What a group we only mirror hears of a person: their own `Leave` removes them, and a `Join` from someone on the group's host adds them to an open group (a moderated one waits for its moderator's `Accept`). Anything else stays refused as before. Applied to the circles directly, never through `join_group/3` or `leave_group/3`, so nothing is followed, pinned or sent.
+  defp receive_mirror_membership("Leave", person, %{data: %{"id" => group_ap_id}}, cancelled) do
+    with {:ok, group} <- mirrored_group_named(group_ap_id),
+         {:ok, person} <- adapter_utils().return_pointable(person) do
+      remove_from_member_circles(group, person)
+    else
+      _ -> cancelled
+    end
+  end
+
+  defp receive_mirror_membership("Join", person, %{data: %{"id" => group_ap_id}}, cancelled) do
+    with {:ok, group} <- mirrored_group_named(group_ap_id),
+         {:ok, person} <- adapter_utils().return_pointable(person),
+         true <- same_origin?(person, group) and join_mode(group) == "free" do
+      add_to_member_circles(group, person, "member")
+    else
+      _ -> cancelled
+    end
+  end
+
+  defp receive_mirror_membership(_type, _person, _group, cancelled), do: cancelled
 
   # A Member URL is the id of the `Join` that made the member, so one we were told of (we hold the `Join`) needs no fetch: a group may not serve it to us (a Bonfire group serves its public objects only), nor still hold it (Mobilizon removes the member before it says so)
   defp fetch_member_as_one_of_ours(group, member_url) do
@@ -3698,9 +3869,9 @@ defmodule Bonfire.Classify.Categories do
   defp mirrored_group_named(group_ap_id) do
     with ap_id when is_binary(ap_id) <- ActivityPub.Object.get_ap_id(group_ap_id),
          {:ok, %Category{} = group} <-
-           Bonfire.Federate.ActivityPub.AdapterUtils.get_character_by_ap_id(ap_id),
+           adapter_utils().get_character_by_ap_id(ap_id),
          group = repo().maybe_preload(group, character: [:peered]),
-         false <- Bonfire.Social.is_local?(group) do
+         false <- local?(group) do
       {:ok, group}
     else
       other -> {:error, {:not_a_mirrored_group, other}}
@@ -3745,38 +3916,6 @@ defmodule Bonfire.Classify.Categories do
     end
   end
 
-  # A group hosted elsewhere answering a local person's `Join`. The answer settles what our mirror recorded while waiting: `Accept` makes them a member and clears the pending request, `Reject` drops either. Sends nothing back (`incoming: true`), since the group already knows.
-  #
-  # The answered `Join` may be someone else's (a group telling its members it admitted a person whose `Join` it sent them): that is applied to our copy of its members, if the origin vouches for the answer.
-  def ap_receive_activity(
-        group,
-        %{data: %{"type" => type} = answer},
-        %{data: %{"type" => "Join", "actor" => joiner_ap_id} = join}
-      )
-      when type in ["Accept", "Reject"] do
-    # the answered `Join` is found by its id alone, so this is what stops a third party answering for a group the person asked to join: only the group, or a moderator it lists on its host, may
-    # was `ActivityPub.Object.get_ap_id(join["object"]) == answering`, which refused a moderator's answer too
-    with {:ok, mirror} <- mirrored_group_named(join["object"]),
-         true <-
-           vouched_by_origin?(group, mirror) ||
-             rejection_from_origin_host?(type, answer, group, mirror) ||
-             error(join, "refusing an answer to a Join from an actor it was not sent to"),
-         {:ok, joiner} <-
-           Bonfire.Federate.ActivityPub.AdapterUtils.get_or_fetch_character_by_ap_id(joiner_ap_id) do
-      if match?({:ok, %{local: true}}, ActivityPub.Actor.get_cached(pointer: joiner)) do
-        with {:ok, group} <- get(id(mirror), skip_boundary_check: true),
-             {:ok, _} = settled <- settle_join(joiner, group, type == "Accept") do
-          if type == "Accept", do: maybe_sync_remote_members(group, joiner)
-          settled
-        end
-      else
-        if type == "Accept",
-          do: add_to_member_circles(mirror, joiner, "member"),
-          else: remove_from_member_circles(mirror, joiner)
-      end
-    end
-  end
-
   @doc """
   A group hosted elsewhere answered a local person's `Follow`. Where following IS joining (Lemmy, PieFed, Mbin, NodeBB), the group never answers the `Join` sent alongside, so its answer to the `Follow` settles a pending join request too. Such a group's actor declares no `members` collection, which software that answers joins itself does (Mobilizon, Smithereen, Bonfire). Not `openness`: `Transformer.fix_openness/1` fills that in on storage for any actor stating `manuallyApprovesFollowers`. Does nothing without a pending join request, since following alone is not joining.
   """
@@ -3788,7 +3927,7 @@ defmodule Bonfire.Classify.Categories do
          # an Accept settles only a join still waiting, where a Reject also takes back a membership the group had granted (a removed member)
          true <-
            not accepted? or
-             Bonfire.Social.Requests.requested?(
+             requested?(
                follower,
                Bonfire.Boundaries.Verbs.get_id!(:join),
                group
@@ -3806,7 +3945,7 @@ defmodule Bonfire.Classify.Categories do
     # for the record that tells them (`tell_joiner_they_joined/2`), which classifies the group as local or not
     group = repo().maybe_preload(group, character: [:peered])
 
-    if Bonfire.Social.Requests.requested?(joiner, Bonfire.Boundaries.Verbs.get_id!(:join), group) do
+    if requested?(joiner, Bonfire.Boundaries.Verbs.get_id!(:join), group) do
       # asked before they are in
       tell_joiner? = joiner_to_tell?(joiner, group)
 
@@ -3831,13 +3970,15 @@ defmodule Bonfire.Classify.Categories do
 
   # the joiner's open pages showing the join pending change when the answer arrives (`Requests.answered_topic/2`): each join button for the group, and the group's own page, whose `my_group_membership` the hero passes to its button and would otherwise put back on its next render
   defp tell_joiner_pages(joiner, group, member?) do
-    Bonfire.Social.Requests.broadcast_answered(
-      joiner,
-      group,
-      Bonfire.Classify.Web.JoinButtonLive,
-      %{my_membership: member?},
-      [{{Bonfire.Classify.LiveHandler, :refresh_membership}, id(group)}]
-    )
+    if requests = maybe_module(Bonfire.Social.Requests),
+      do:
+        requests.broadcast_answered(
+          joiner,
+          group,
+          Bonfire.Classify.Web.JoinButtonLive,
+          %{my_membership: member?},
+          [{{Bonfire.Classify.LiveHandler, :refresh_membership}, id(group)}]
+        )
   end
 
   # The first of ours accepted into a group hosted elsewhere makes our copy of its member list (see `sync_remote_members/2`), when the group declares one and either our copy holds no remote member yet (so a read that failed is tried again at the next accepted join) or no other member of ours is in it (so a list that changed while nobody here was in the group is read again). Nothing is stored to decide this, and a group with more members than `[Bonfire.Classify.Categories, :remote_members_sync_max]` by its own count is left alone.
@@ -3874,12 +4015,12 @@ defmodule Bonfire.Classify.Categories do
   defp within_remote_members_limit?(count) when is_integer(count),
     do: count <= remote_members_sync_max()
 
+  # a group stating no count is checked against the total its collection states, once that is read
+  defp within_remote_members_limit?(_), do: true
+
   # set from the GROUP_REMOTE_MEMBERS_SYNC_MAX env var by `Bonfire.Classify.RuntimeConfig`
   defp remote_members_sync_max,
     do: Config.get([__MODULE__, :remote_members_sync_max], 150, :bonfire_classify)
-
-  # a group stating no count is checked against the total its collection states, once that is read
-  defp within_remote_members_limit?(_), do: true
 
   @doc """
   Copies the member list of a group hosted elsewhere into the members circle of its mirror: the `entries` of its `members` collection, which the fetch job read as one of ours who is a member there (a group may serve its members to its members only) and the adapter hands here, with the AP id of the group as `owner`. Returns `:ok` when it applied the list, even if it named nobody we could resolve.
@@ -3920,7 +4061,7 @@ defmodule Bonfire.Classify.Categories do
         entries
         |> Enum.flat_map(&member_entry(&1, group_ap_id))
         |> Enum.flat_map(fn {ap_id, role} ->
-          case Bonfire.Federate.ActivityPub.AdapterUtils.get_or_fetch_character_by_ap_id(ap_id) do
+          case adapter_utils().get_or_fetch_character_by_ap_id(ap_id) do
             {:ok, person} ->
               [{person, role}]
 
@@ -3972,9 +4113,7 @@ defmodule Bonfire.Classify.Categories do
       mark_remote_children_synced(group, queued)
 
       for topic_ap_id <- queued do
-        case Bonfire.Federate.ActivityPub.AdapterUtils.get_or_fetch_character_by_ap_id(
-               topic_ap_id
-             ) do
+        case adapter_utils().get_or_fetch_character_by_ap_id(topic_ap_id) do
           {:ok, _topic} -> :ok
           other -> warn(other, "skipping a topic we could not resolve: #{topic_ap_id}")
         end
@@ -4020,7 +4159,7 @@ defmodule Bonfire.Classify.Categories do
     if completed? do
       if type == "Join",
         do: send_join_accept(group, activity),
-        else: Bonfire.Federate.ActivityPub.Outgoing.send_accept(group, activity)
+        else: maybe_module(Bonfire.Federate.ActivityPub.Outgoing).send_accept(group, activity)
     end
 
     ok
@@ -4035,7 +4174,10 @@ defmodule Bonfire.Classify.Categories do
   # **Best effort, deliberately.** The act has already happened by the time this runs, so a failed link must not fail it, and `Undo` must not depend on the link existing: every follow made before this, and any whose link did not get written, has none. What a missing link costs is precision, and `Undo` falls back to re-deriving the follow and leaving membership alone, which is the conservative half of the guess and matches what happened before any of this.
   defp link_membership_records({:ok, %{encircle_id: encircle_id}} = ok, activity)
        when is_binary(encircle_id) do
-    Bonfire.Federate.ActivityPub.Incoming.link_ap_object(activity, encircle_id, local?: false)
+    maybe_module(Bonfire.Federate.ActivityPub.Incoming).link_ap_object(activity, encircle_id,
+      local?: false
+    )
+
     ok
   rescue
     e ->
@@ -4053,7 +4195,7 @@ defmodule Bonfire.Classify.Categories do
          group = repo().maybe_preload(group, character: [:peered]) do
       # a refusal a retry won't change, so the delivery job is cancelled rather than retried
       # was `Bonfire.Social.is_local?(repo().maybe_preload(group, character: [:peered]))`, which preloaded inside the call: the group is preloaded where it is fetched, above
-      if Bonfire.Social.is_local?(group),
+      if local?(group),
         do: {:ok, group},
         else: {:cancel, "not a group hosted here, so not ours to act on"}
     end
@@ -4061,24 +4203,6 @@ defmodule Bonfire.Classify.Categories do
 
   defp group_from_ap_object(object, _follower),
     do: error(object, "no local group to act on")
-
-  # Handles a change to who moderates a community, which arrives as an `Add` or `Remove` targeting the collection the community's `attributedTo` names.
-  #
-  # Applied as a MUTATION (the activity's `object` added to or removed from the moderators circle, with no collection read) when the origin vouches for it: the actor is the group itself, or a listed moderator on the group's host. Any other actor with standing (an account on the host, or a moderator listed on another host) only makes us re-read the collection, and what we then adopt is what the origin publishes rather than what the activity claimed. The re-syncs on creation, on every actor fetch and on a refused moderation action stay, so a delivery we missed is corrected.
-  #
-  # Commented out, as the mutation above is the path for an actor the origin vouches for:
-  # # Applied as a RE-SYNC of that collection rather than as a mutation: idempotent, self-correcting after a delivery we missed, and what we end up asserting is what the origin publishes rather than what an activity claimed. Lemmy itself re-syncs its whole list on every fetch.
-  #
-  # Three things are verified first, and all matter. The community must DECLARE the targeted collection as its own, since a collection cannot say whose it is (all three we captured are a bare `OrderedCollection`), so the group's own `attributedTo` is the only link and an activity naming an unrelated community fails it. It must be a group we MIRROR: who moderates a group hosted here is for its own moderators to say, not for an activity to rewrite. And the actor must have authority over that community, because otherwise a stranger could make us re-fetch on demand even though the state we adopt is the origin's.
-  #
-  # The activity's `target` is only the pointer to that collection (its id, pinned to the group's own `attributedTo` by the first check): what is read is the group's own, never a list written into the activity, which `Incoming` leaves as it is when it is not a bare URL.
-  def ap_receive_activity(actor, %{data: %{"type" => type} = data}, _object)
-      when type in ["Add", "Remove"] do
-    case group_declaring_collection(data, "narrower") do
-      %Category{} = group -> receive_narrower_change(actor, type, group, data)
-      nil -> receive_moderators_change(actor, data)
-    end
-  end
 
   defp receive_moderators_change(actor, %{"type" => type} = data) do
     with {:ok, group} <- moderated_group_for_collection(data),
@@ -4091,7 +4215,7 @@ defmodule Bonfire.Classify.Categories do
         with {:ok, moderators} <-
                sync_remote_moderators(
                  group,
-                 Bonfire.Federate.ActivityPub.AdapterUtils.collection_target_id(data)
+                 adapter_utils().collection_target_id(data)
                ) do
           info(length(moderators), "re-synced the moderators of a mirrored group")
           {:ok, group}
@@ -4122,7 +4246,7 @@ defmodule Bonfire.Classify.Categories do
          {:ok, circle} <- moderators_circle(group) do
       case type do
         "Add" ->
-          case Bonfire.Federate.ActivityPub.AdapterUtils.get_or_fetch_character_by_ap_id(ap_id) do
+          case adapter_utils().get_or_fetch_character_by_ap_id(ap_id) do
             {:ok, character} ->
               Bonfire.Boundaries.Circles.add_to_circles(character, circle,
                 skip_boundary_check: true
@@ -4137,7 +4261,7 @@ defmodule Bonfire.Classify.Categories do
           end
 
         "Remove" ->
-          case Bonfire.Federate.ActivityPub.AdapterUtils.get_character_by_ap_id(ap_id) do
+          case adapter_utils().get_character_by_ap_id(ap_id) do
             {:ok, character} ->
               Bonfire.Boundaries.Circles.remove_from_circles(character, circle,
                 skip_boundary_check: true
@@ -4156,23 +4280,6 @@ defmodule Bonfire.Classify.Categories do
   end
 
   defp apply_moderator_mutation(_type, _group, _data), do: false
-
-  @doc """
-  Receives a group that arrives as the OBJECT of an activity, e.g. a `Create{Group}`.
-
-  That is the same thing as meeting its actor, with the same fields, policy flags and moderators, so it resolves through the actor path rather than mapping AS2 a second time. Mapping it here separately is what let the two drift: this clause used to pass the raw AS2 map through as `category:` with a hardcoded boundary, so a community that arrived this way had no name, no summary and none of its declared policy.
-  """
-  def ap_receive_activity(creator, activity, %{data: %{"id" => ap_id, "type" => type}} = object)
-      when is_binary(ap_id) and is_binary(type) do
-    if type in ActivityPub.Config.supported_actor_types() do
-      Bonfire.Federate.ActivityPub.Adapter.maybe_create_remote_actor(ap_id)
-    else
-      ap_receive_unrecognised(creator, activity, object)
-    end
-  end
-
-  def ap_receive_activity(creator, activity, object),
-    do: ap_receive_unrecognised(creator, activity, object)
 
   defp ap_receive_unrecognised(creator, _activity, object) do
     attrs = %{
@@ -4223,7 +4330,7 @@ defmodule Bonfire.Classify.Categories do
        when is_binary(name) do
     name = String.trim(name)
 
-    if name != "" and Bonfire.Federate.ActivityPub.AdapterUtils.is_local?(creator) do
+    if name != "" and ap_local?(creator) do
       label? = label_scheme?(item, opts[:label_schemes])
 
       case get_or_create_topic(
@@ -4258,10 +4365,12 @@ defmodule Bonfire.Classify.Categories do
   defp maybe_create_local_topic(%{"name" => name}, creator) when is_binary(name) do
     name = String.trim(name)
 
-    if name != "" and Bonfire.Federate.ActivityPub.AdapterUtils.is_local?(creator) do
+    if name != "" and ap_local?(creator) do
       existing_local_topic(name) || create_local_topic(creator, name)
     end
   end
+
+  defp maybe_create_local_topic(_item, _creator), do: nil
 
   # A topic that an earlier post of the same category made. Its username is what the name gives (a later one with the same name would get `name2`, `name3`...), so that username is looked up before another topic is made. Only a topic counts, as a user or a group can hold the username too.
   # (or a label, when that is the type wanted)
@@ -4292,8 +4401,6 @@ defmodule Bonfire.Classify.Categories do
         nil
     end
   end
-
-  defp maybe_create_local_topic(_item, _creator), do: nil
 
   # nobody set it up by hand, so the instance's moderators administer it: their `:moderate` on the instance does not reach objects
   defp grant_instance_mods_administer(category, caretaker) do
@@ -4440,7 +4547,7 @@ defmodule Bonfire.Classify.Categories do
   # a local creator is its creator; with a remote one (or none) it has none. A `parent_category` given as a function is called only now
   defp create_topic(attrs, creator) do
     creator =
-      if creator && Bonfire.Federate.ActivityPub.AdapterUtils.is_local?(creator), do: creator
+      if creator && ap_local?(creator), do: creator
 
     attrs =
       case attrs do
@@ -4460,7 +4567,7 @@ defmodule Bonfire.Classify.Categories do
 
   # The local category an AP id names, or nil for anything else: a remote IRI, a local one that matches nothing, one that is not a category.
   defp local_category_by_ap_id(iri) do
-    case Bonfire.Federate.ActivityPub.AdapterUtils.get_local_character_by_ap_id(iri) do
+    case adapter_utils().get_local_character_by_ap_id(iri) do
       {:ok, %Category{} = category} -> category
       %Category{} = category -> category
       _ -> nil
@@ -4470,14 +4577,14 @@ defmodule Bonfire.Classify.Categories do
   # The group that DECLARES this collection, among the actors the activity names. A collection does not say whose it is, so the declaration is the only link, and checking it is what stops an attacker pointing an `Add` at a community they have nothing to do with.
   # It must also actually be a group: a `Person` can have an `attributedTo` too, and that is not a moderator list.
   defp moderated_group_for_collection(data) do
-    case Bonfire.Federate.ActivityPub.AdapterUtils.collection_target_id(data) do
+    case adapter_utils().collection_target_id(data) do
       target when is_binary(target) ->
-        Bonfire.Federate.ActivityPub.AdapterUtils.collection_owner_candidates(data)
+        adapter_utils().collection_owner_candidates(data)
         |> Enum.find_value(fn candidate ->
           with {:ok, %{data: %{"attributedTo" => ^target}}} <-
                  ActivityPub.Actor.get_cached(ap_id: candidate),
                {:ok, %Bonfire.Classify.Category{} = found} <-
-                 Bonfire.Federate.ActivityPub.AdapterUtils.get_character_by_ap_id(candidate),
+                 adapter_utils().get_character_by_ap_id(candidate),
                # nil for one hosted here, which falls to the error below
                %Bonfire.Classify.Category{} = group <- mirrored_group_of(found) do
             {:ok, group}
@@ -4495,13 +4602,13 @@ defmodule Bonfire.Classify.Categories do
   # The category, local or mirrored, among those an activity is addressed to, whose actor declares the activity's `target` as its `property` collection. Read from the actors we hold, never fetched, as `Incoming` routes by it
   defp group_declaring_collection(data, property) do
     with target when is_binary(target) <-
-           Bonfire.Federate.ActivityPub.AdapterUtils.collection_target_id(data) do
-      Bonfire.Federate.ActivityPub.AdapterUtils.collection_owner_candidates(data)
+           adapter_utils().collection_target_id(data) do
+      adapter_utils().collection_owner_candidates(data)
       |> Enum.find_value(fn candidate ->
         with {:ok, %{data: %{^property => ^target}}} <-
                ActivityPub.Actor.get_cached(ap_id: candidate),
              {:ok, %Category{} = found} <-
-               Bonfire.Federate.ActivityPub.AdapterUtils.get_character_by_ap_id(candidate) do
+               adapter_utils().get_character_by_ap_id(candidate) do
           found
         else
           _ -> nil
@@ -4522,7 +4629,7 @@ defmodule Bonfire.Classify.Categories do
              error(actor, "refusing a topic added to a group by an actor with no standing there"),
          topic_ap_id when is_binary(topic_ap_id) <- ActivityPub.Utils.ap_id(data["object"]),
          {:ok, %Category{} = topic} <-
-           Bonfire.Federate.ActivityPub.AdapterUtils.get_or_fetch_character_by_ap_id(topic_ap_id),
+           adapter_utils().get_or_fetch_character_by_ap_id(topic_ap_id),
          topic = repo().maybe_preload(topic, :tree) do
       {:ok, maybe_refetch_unfiled(topic, group, topic_ap_id)}
     end

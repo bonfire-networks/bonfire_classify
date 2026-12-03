@@ -48,18 +48,22 @@ if Application.compile_env(:bonfire_api_graphql, :modularity) != :disabled and
 
       field :following, :boolean do
         resolve(fn %{user: user, group: group}, _, _ ->
-          {:ok, Bonfire.Social.Graph.Follows.following?(user, group)}
+          follows = Bonfire.Common.Extend.maybe_module(Bonfire.Social.Graph.Follows)
+          {:ok, !!(follows && follows.following?(user, group))}
         end)
       end
 
       field :requested, :boolean do
         resolve(fn %{user: user, group: group}, _, _ ->
+          requests = Bonfire.Common.Extend.maybe_module(Bonfire.Social.Requests)
+
           {:ok,
-           Bonfire.Social.Requests.requested?(
-             user,
-             Bonfire.Boundaries.Verbs.get_id!(:join),
-             group
-           )}
+           !!(requests &&
+                requests.requested?(
+                  user,
+                  Bonfire.Boundaries.Verbs.get_id!(:join),
+                  group
+                ))}
         end)
       end
     end

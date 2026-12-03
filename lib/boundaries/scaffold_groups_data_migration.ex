@@ -39,9 +39,13 @@ defmodule Bonfire.Boundaries.Scaffold.Groups.DataMigration do
       # backfill existing followers into the members circle
       case Bonfire.Boundaries.Scaffold.Groups.create_default_boundaries(group) do
         {:ok, circle} ->
-          Bonfire.Social.Graph.Follows.list_followers(group,
-            preload: :subject_id_only,
-            paginate: false
+          if(follows = maybe_module(Bonfire.Social.Graph.Follows),
+            do:
+              follows.list_followers(group,
+                preload: :subject_id_only,
+                paginate: false
+              ),
+            else: []
           )
           |> List.flatten()
           |> Enum.each(fn follower ->

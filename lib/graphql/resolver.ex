@@ -315,10 +315,16 @@ if Application.compile_env(:bonfire_api_graphql, :modularity) != :disabled do
         limit = join_request_limit(args[:limit])
 
         # typed by the `:join` verb rather than by `Follow`, since a join request is its own act: someone can hold one while already subscribed to the same group
+        requests = Bonfire.Common.Extend.maybe_module(Bonfire.Social.Requests)
+
         entries =
-          Bonfire.Social.Requests.all_by_object(group, Bonfire.Boundaries.Verbs.get_id!(:join),
-            skip_boundary_check: true,
-            preload: :subject
+          if(requests,
+            do:
+              requests.all_by_object(group, Bonfire.Boundaries.Verbs.get_id!(:join),
+                skip_boundary_check: true,
+                preload: :subject
+              ),
+            else: []
           )
           |> Enum.filter(&is_nil(e(&1, :ignored_at, nil)))
           |> Enum.take(limit)

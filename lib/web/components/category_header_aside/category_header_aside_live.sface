@@ -78,7 +78,7 @@
       </li>
 
       <li :if={current_user(@__context__) && e(@category, :type, nil) == :group}>
-        {#if Bonfire.Social.Pins.pinned?(:instance, @category)}
+        {#if (pins = maybe_module(Bonfire.Social.Pins)) && pins.pinned?(:instance, @category)}
           {!-- instance-pinned groups stay in everyone's sidebar; personal pin/unpin can't remove them --}
           <div
             class="flex items-center gap-2 text-sm text-muted"
@@ -93,7 +93,8 @@
             object={@category}
             parent_id={deterministic_dom_id(__MODULE__, id(@category), "sidebar_pin")}
             scope={:sidebar}
-            pinned?={Bonfire.Social.Pins.pinned?(current_user(@__context__), @category)}
+            pinned?={!!((pins = maybe_module(Bonfire.Social.Pins)) &&
+                 pins.pinned?(current_user(@__context__), @category))}
           />
         {/if}
       </li>

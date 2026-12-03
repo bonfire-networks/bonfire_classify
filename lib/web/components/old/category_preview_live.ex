@@ -40,20 +40,20 @@ defmodule Bonfire.Classify.Web.Component.CategoryPreviewLive do
     <div class="story__preview">
       <div class="preview__info">
         <%= if not is_nil(e(@object, :parent_category, :parent_category, :id, nil)) and @object.parent_category.parent_category.id != @top_level_category do %>
-          <%= live_redirect to:  category_link(e(@object, :parent_category, :parent_category, nil)) do %>
+          <.link navigate={category_link(e(@object, :parent_category, :parent_category, nil))}>
             {e(@object, :parent_category, :parent_category, :profile, :name, "")}
-          <% end %>
+          </.link>
           »
         <% end %>
         <%= if not is_nil(e(@object, :parent_category, :id, nil)) and @object.parent_category.id != @top_level_category do %>
-          <%= live_redirect to:  category_link(e(@object, :parent_category, nil)) do %>
+          <.link navigate={category_link(e(@object, :parent_category, nil))}>
             {e(@object, :parent_category, :profile, :name, "")}
-          <% end %>
+          </.link>
           »
         <% end %>
-        <%= live_redirect to:  category_link(@object) do %>
+        <.link navigate={category_link(@object)}>
           {e(@object, :name, "")}
-        <% end %>
+        </.link>
 
         <p>{e(@object, :summary, "")}</p>
       </div>

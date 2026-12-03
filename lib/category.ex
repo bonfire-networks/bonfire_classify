@@ -9,7 +9,9 @@ defmodule Bonfire.Classify.Category do
   use Bonfire.Common.E
 
   @behaviour Bonfire.Common.SchemaModule
+  @impl true
   def context_module, do: Bonfire.Classify.Categories
+  @impl true
   def query_module, do: Bonfire.Classify.Category.Queries
 
   def follow_filters, do: [:default]

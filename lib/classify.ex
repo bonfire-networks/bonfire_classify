@@ -15,15 +15,17 @@ defmodule Bonfire.Classify do
 
   def my_followed_tree(current_user, opts) do
     followed =
-      Bonfire.Social.Graph.Follows.list_my_followed(current_user,
-        type: Category,
-        return: :query
-      )
-      # `:settings` is preloaded so per-group settings reads (e.g. `read_default_content_visibility/2`)
-      # don't issue N+1 queries when iterating the result. 
-      |> proload(edge: [object: [:tree, :settings, :peered]])
-      |> debug("querry")
-      |> repo().many_paginated(opts)
+      if follows = Extend.maybe_module(Bonfire.Social.Graph.Follows) do
+        follows.list_my_followed(current_user,
+          type: Category,
+          return: :query
+        )
+        # `:settings` is preloaded so per-group settings reads (e.g. `read_default_content_visibility/2`)
+        # don't issue N+1 queries when iterating the result.
+        |> proload(edge: [object: [:tree, :settings, :peered]])
+        |> debug("querry")
+        |> repo().many_paginated(opts)
+      end
 
     # a follow of an archived group persists (`Categories.soft_delete/2`), and the left join loads it with no object, so a `nil` object drops it here. Otherwise it would become an object-less map that crashes anything expecting a `%Category{}`, such as the GraphQL `character` field's Dataloader
     followed_categories =
@@ -44,9 +46,13 @@ defmodule Bonfire.Classify do
   """
   def my_pinned_tree(current_user) do
     groups =
-      current_user
-      |> Bonfire.Social.Pins.sidebar_pinned_object_ids()
-      |> load_categories_ordered()
+      if pins = Extend.maybe_module(Bonfire.Social.Pins) do
+        current_user
+        |> pins.sidebar_pinned_object_ids()
+        |> load_categories_ordered()
+      else
+        []
+      end
 
     topics =
       Bonfire.Classify.Categories.list_topics_for_groups(groups, current_user: current_user)
@@ -61,8 +67,11 @@ defmodule Bonfire.Classify do
   def load_sidebar_category(id), do: load_categories_ordered([id]) |> List.first()
 
   @doc "Instance-pinned groups in admin order (`Pins.rank_pin(_, :instance, _)`), for the admin reorder UI."
-  def instance_pinned_groups,
-    do: Bonfire.Social.Pins.instance_pinned_object_ids() |> load_categories_ordered()
+  def instance_pinned_groups do
+    if pins = Extend.maybe_module(Bonfire.Social.Pins),
+      do: pins.instance_pinned_object_ids() |> load_categories_ordered(),
+      else: []
+  end
 
   # load the given group ids preserving order, dropping archived ones. A pin persists past `soft_delete/2`, which deletes the group's row (it marks the pointer deleted), so archived ones simply aren't found. One query: `:character`, `:profile` and `:settings` (the picked icon and colour) are joined via proload too (no separate maybe_preload round-trips); the uploaded image (`profile: [:icon]`) is not loaded, as the sidebar doesn't show it. `:peered` for the sidebar's follow toggle, which would otherwise preload it per row
   defp load_categories_ordered([]), do: []
@@ -88,14 +97,20 @@ defmodule Bonfire.Classify do
   def my_archived_groups(current_user, _opts \\ []) do
     # the ids they follow rather than a join on the groups: archiving deletes a group's row (`Categories.soft_delete/2`) and leaves its pointer, which the follow points at
     followed_ids =
-      Bonfire.Social.Graph.Follows.query([subjects: current_user],
-        skip_boundary_check: true,
-        preload: :skip
-      )
-      |> select([edge: edge], edge.object_id)
+      if follows = Extend.maybe_module(Bonfire.Social.Graph.Follows) do
+        follows.query([subjects: current_user],
+          skip_boundary_check: true,
+          preload: :skip
+        )
+        |> select([edge: edge], edge.object_id)
+      end
 
     archived =
-      for c <- Bonfire.Classify.Categories.archived_groups(followed_ids),
+      for c <-
+            if(followed_ids,
+              do: Bonfire.Classify.Categories.archived_groups(followed_ids),
+              else: []
+            ),
           ensure_update_allowed(current_user, c, include_deleted: true) do
         Map.put(c, :path, e(c, :tree, :path, []))
       end
@@ -187,8 +202,9 @@ defmodule Bonfire.Classify do
   Publishes an object that already exists in the first of `groups` the creator may tag, for objects that arrive without running an epic (so without the Tag act): that group becomes its tree parent and its `Bonfire.Classify.Boundaries.acl_ids_for_published_in/1` ACLs are attached, the same two things the Tag act and `SetBoundaries` do for an object being created.
   """
   def publish_existing_in(object, creator, groups) do
-    with %{} = group <-
-           Bonfire.Social.Tags.maybe_boostable_categories(creator, List.wrap(groups))
+    with tags when not is_nil(tags) <- Extend.maybe_module(Bonfire.Social.Tags),
+         %{} = group <-
+           tags.maybe_boostable_categories(creator, List.wrap(groups))
            |> List.first(),
          %{} = group <- repo().maybe_preload(group, :tree) do
       Tree.changeset(%Tree{id: Types.uid(object)}, %{

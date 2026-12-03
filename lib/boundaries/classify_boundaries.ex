@@ -61,6 +61,13 @@ defmodule Bonfire.Classify.Boundaries do
     end
   end
 
+  def init_boundaries(_type, category, creator, attrs) do
+    with :ok <- grant_creator_administer(creator, category),
+         :ok <- init_topic_visibility(category, creator, e(attrs, :parent_category, nil)) do
+      {:ok, category}
+    end
+  end
+
   defp grant_creator_administer(nil, _group), do: :ok
 
   defp grant_creator_administer(creator, group) do
@@ -69,16 +76,14 @@ defmodule Bonfire.Classify.Boundaries do
     :ok
   end
 
-  def init_boundaries(_type, category, creator, attrs) do
-    with :ok <- grant_creator_administer(creator, category),
-         :ok <- init_topic_visibility(category, creator, e(attrs, :parent_category, nil)) do
-      {:ok, category}
-    end
-  end
-
   # A topic nested in a group: mirror the parent group's audience so the same people who can see the group can see (and members can participate in) the topic.
   defp init_topic_visibility(topic, creator, %{id: _} = parent_group),
     do: apply_parent_boundaries(topic, parent_group, creator)
+
+  # A top-level topic (no parent group): default to public.
+  defp init_topic_visibility(topic, creator, _no_parent) do
+    apply_visibility_slug(topic, creator, "global")
+  end
 
   @doc """
   Gives a topic its parent group's audience: the group's visibility, whether it federates, and the role its members circle holds. The one place that does it, for a topic made now (`init_topic_visibility/3`) and for one that catches up with a group whose boundaries changed (`apply_to_topics/3`), so the two can't diverge.
@@ -115,11 +120,6 @@ defmodule Bonfire.Classify.Boundaries do
         end
       end)
     end
-  end
-
-  # A top-level topic (no parent group): default to public.
-  defp init_topic_visibility(topic, creator, _no_parent) do
-    apply_visibility_slug(topic, creator, "global")
   end
 
   # Applies a visibility slug to the object.
@@ -530,10 +530,12 @@ defmodule Bonfire.Classify.Boundaries do
 
   def maybe_federate_archive(group, user, ap_actor, recipients) do
     best_effort_federate("archive", fn ->
-      Bonfire.Social.maybe_federate(user, :delete, group, nil,
-        ap_object: ap_actor,
-        ap_bcc: recipients
-      )
+      if social = maybe_module(Bonfire.Social),
+        do:
+          social.maybe_federate(user, :delete, group, nil,
+            ap_object: ap_actor,
+            ap_bcc: recipients
+          )
     end)
   end
 
@@ -801,9 +803,12 @@ defmodule Bonfire.Classify.Boundaries do
 
   # the narrower audiences offered in a group, by where it is hosted and whether it federates (see the `also_offered` config); `character: [:peered]` must be loaded, as the locality check raises rather than guess without it
   defp also_offered(group) do
+    social = maybe_module(Bonfire.Social)
+
     hosting =
       cond do
-        not Bonfire.Social.is_local?(group) -> :mirror
+        # without Bonfire.Social there is no federation, so everything is local
+        social && not social.is_local?(group) -> :mirror
         federated_scope?(group_visibility(group)) -> :federated
         true -> :local
       end
@@ -1097,8 +1102,9 @@ defmodule Bonfire.Classify.Boundaries do
   defp apply_slugs(group, creator, slugs, previous_preset) do
     # `reset_preset_boundary` only removes one preset, but groups carry three dimension ACL bundles (membership/visibility/participation). Without this, switching presets leaves stale dim ACLs and detection picks the older preset.
     with :ok <- remove_current_dim_acls(group, creator),
+         objects when not is_nil(objects) <- maybe_module(Objects),
          {:ok, _} <-
-           Objects.reset_preset_boundary(
+           objects.reset_preset_boundary(
              creator,
              group,
              previous_preset,
@@ -1139,6 +1145,8 @@ defmodule Bonfire.Classify.Boundaries do
     |> ok_or_error()
   end
 
+  defp sync_activity_pub_visibility(_group, _visibility, _creator), do: :ok
+
   # a write that was refused or failed is an error, whatever else a write answers with (a grant, a list of them) is fine
   defp ok_or_error({:error, _} = error), do: error
 
@@ -1146,8 +1154,6 @@ defmodule Bonfire.Classify.Boundaries do
     do: Enum.find(results, :ok, &match?({:error, _}, &1))
 
   defp ok_or_error(_written), do: :ok
-
-  defp sync_activity_pub_visibility(_group, _visibility, _creator), do: :ok
 
   # Grants the members circle its role on the group object itself. Global ACL bundles control non-member access; this per-object grant is what ensures members can always at minimum read the group, and in most cases post in it too. Which role, and why, is `members_role_for_participation_slug/1`.
   @doc "Public so the backfills of groups scaffolded before members were granted access can call it. Safe to re-run, as `regrant_role/4` clears only the participation roles. `creator` is whoever acts, and may be the group itself."
