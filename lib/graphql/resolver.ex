@@ -375,7 +375,7 @@ if Application.compile_env(:bonfire_api_graphql, :modularity) != :disabled do
         |> Keyword.put(:current_user, user)
 
       result = Categories.list_members(group, opts)
-      edges = Map.get(result, :edges, result || [])
+      edges = Map.get(result, :edges, result)
 
       custodian_id = e(group, :tree, :custodian_id, nil)
 
