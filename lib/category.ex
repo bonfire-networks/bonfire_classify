@@ -21,7 +21,6 @@ defmodule Bonfire.Classify.Category do
   alias Ecto.Changeset
   alias Bonfire.Classify.Category
   alias Bonfire.Classify.Tree
-  alias Bonfire.Common.Utils
   alias Needle.Changesets
 
   # @type t :: %__MODULE__{}

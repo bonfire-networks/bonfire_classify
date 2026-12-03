@@ -5,9 +5,7 @@ if Application.compile_env(:bonfire_api_graphql, :modularity) != :disabled do
 
     use Bonfire.Common.E
     import Bonfire.Common.Config, only: [repo: 0]
-    require Bonfire.Common.Settings
 
-    alias Bonfire.Common.Utils
     alias Bonfire.Common.Enums
 
     alias Bonfire.API.GraphQL
@@ -368,7 +366,14 @@ if Application.compile_env(:bonfire_api_graphql, :modularity) != :disabled do
     defp list_members(group, args, info) do
       user = GraphQL.current_user(info)
       group = repo().maybe_preload(group, tree: [])
-      opts = Keyword.new(args |> Map.to_list() |> Enum.reject(fn {_, v} -> is_nil(v) end))
+
+      opts =
+        args
+        |> Map.to_list()
+        |> Enum.reject(fn {_, v} -> is_nil(v) end)
+        |> Keyword.new()
+        |> Keyword.put(:current_user, user)
+
       result = Categories.list_members(group, opts)
       edges = Map.get(result, :edges, result || [])
 

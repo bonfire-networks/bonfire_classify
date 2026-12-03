@@ -6,7 +6,6 @@ defmodule Bonfire.Classify.Web.JoinButtonLive do
   """
   use Bonfire.UI.Common.Web, :stateful_component
 
-  alias Bonfire.UI.Social.Graph.FollowButtonLive
   alias Bonfire.Classify.Categories
 
   prop object_id, :string, default: nil

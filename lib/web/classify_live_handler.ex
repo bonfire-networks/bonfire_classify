@@ -5,7 +5,6 @@ defmodule Bonfire.Classify.LiveHandler do
 
   alias Bonfire.Classify
   alias Bonfire.Classify.Categories
-  alias Bonfire.Classify.Tree
   use Bonfire.Common.Repo
 
   declare_extension(l("Classify"),
@@ -1146,7 +1145,12 @@ defmodule Bonfire.Classify.LiveHandler do
        socket
        #  |> assign_global(assign_field, deep_merge(user, %{profile: %{icon: uploaded_media}}))
        |> assign_flash(:info, l("Icon changed!"))
-       |> assign(src: Bonfire.Files.IconUploader.remote_url(uploaded_media))
+       |> assign(
+         src:
+           maybe_apply(Bonfire.Files.IconUploader, :remote_url, [uploaded_media],
+             fallback_return: nil
+           )
+       )
        |> send_self_global(
          {assign_field, deep_merge(object, %{profile: %{icon: uploaded_media}})}
        )}

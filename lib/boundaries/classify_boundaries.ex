@@ -16,7 +16,6 @@ defmodule Bonfire.Classify.Boundaries do
   use Bonfire.Common.Repo
 
   alias Bonfire.Boundaries.Scaffold.Groups, as: ScaffoldGroups
-  alias Bonfire.Boundaries.Circles
   alias Bonfire.Boundaries.Controlleds
   alias Bonfire.Boundaries.Acls
   alias Bonfire.Social.Objects

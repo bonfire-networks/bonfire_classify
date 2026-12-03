@@ -2,8 +2,6 @@ defmodule Bonfire.Classify.Web.TopicsNavLive do
   use Bonfire.UI.Common.Web, :stateful_component
 
   def update(assigns, socket) do
-    params = e(assigns, :__context__, :current_params, %{})
-
     follows = maybe_module(Bonfire.Social.Graph.Follows)
 
     followed =

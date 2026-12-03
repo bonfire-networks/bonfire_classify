@@ -7,7 +7,6 @@ defmodule Bonfire.Boundaries.Scaffold.Groups do
   """
 
   use Bonfire.Common.Utils
-  import Bonfire.Boundaries.Integration
 
   alias Bonfire.Boundaries.Circles
 

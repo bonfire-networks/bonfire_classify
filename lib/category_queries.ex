@@ -4,7 +4,6 @@ defmodule Bonfire.Classify.Category.Queries do
   import Untangle
 
   alias Bonfire.Classify.Category
-  alias Bonfire.Classify.Tree
 
   import Bonfire.Common.Repo.Utils, only: [match_admin: 0]
   alias Bonfire.Common.Types

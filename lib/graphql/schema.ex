@@ -5,7 +5,6 @@ if Application.compile_env(:bonfire_api_graphql, :modularity) != :disabled and
     use Absinthe.Schema.Notation
     use Bonfire.Common.E
 
-    alias Bonfire.Classify
     # alias Bonfire.Web.GraphQL.UsersResolver
     alias Bonfire.Classify.GraphQL.CategoryResolver
 
@@ -185,19 +184,43 @@ if Application.compile_env(:bonfire_api_graphql, :modularity) != :disabled and
 
       # the same count fields as a user, so a group shows them as a Mastodon account
       field :followers_count, :integer do
-        resolve(&Bonfire.Social.Graph.API.GraphQL.followers_count/3)
+        resolve(fn parent, args, info ->
+          Bonfire.Common.Utils.maybe_apply(Bonfire.Social.Graph.API.GraphQL, :followers_count, [
+            parent,
+            args,
+            info
+          ])
+        end)
       end
 
       field :following_count, :integer do
-        resolve(&Bonfire.Social.Graph.API.GraphQL.following_count/3)
+        resolve(fn parent, args, info ->
+          Bonfire.Common.Utils.maybe_apply(Bonfire.Social.Graph.API.GraphQL, :following_count, [
+            parent,
+            args,
+            info
+          ])
+        end)
       end
 
       field :statuses_count, :integer do
-        resolve(&Bonfire.Posts.API.StatusCountsDataloader.statuses_count/3)
+        resolve(fn parent, args, info ->
+          Bonfire.Common.Utils.maybe_apply(
+            Bonfire.Posts.API.StatusCountsDataloader,
+            :statuses_count,
+            [parent, args, info]
+          )
+        end)
       end
 
       field :last_post_at, :datetime do
-        resolve(&Bonfire.Posts.API.StatusCountsDataloader.last_post_at/3)
+        resolve(fn parent, args, info ->
+          Bonfire.Common.Utils.maybe_apply(
+            Bonfire.Posts.API.StatusCountsDataloader,
+            :last_post_at,
+            [parent, args, info]
+          )
+        end)
       end
 
       field(:type, :string, resolve: fn cat, _, _ -> {:ok, to_string(e(cat, :type, "group"))} end)

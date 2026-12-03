@@ -4,7 +4,6 @@ defmodule Bonfire.Classify.Categories do
   use Bonfire.Common.Utils
   use Bonfire.Common.Repo
   use Bonfire.Boundaries.Queries
-  import Bonfire.Classify
 
   alias Bonfire.Classify
   alias Bonfire.Classify.Category
@@ -900,7 +899,7 @@ defmodule Bonfire.Classify.Categories do
     put_attrs_with_parent_category(attrs, nil)
   end
 
-  def put_attrs_with_parent_category(attrs, %{id: id} = parent_category) do
+  def put_attrs_with_parent_category(attrs, %{id: _id} = parent_category) do
     attrs
     |> Map.put(:parent_category, parent_category)
 
@@ -1872,7 +1871,7 @@ defmodule Bonfire.Classify.Categories do
         {:error, :not_found}
 
       # the edge's id travels with the answer so an AP caller can tie it to the activity that caused it
-      {:ok, %Bonfire.Data.Social.Follow{id: id} = follow} ->
+      {:ok, %Bonfire.Data.Social.Follow{id: id}} ->
         # a group we mirror may list topics and subgroups nobody here has met yet
         maybe_sync_remote_children(group_or_id)
         {:ok, %{following: true, follow_id: id}}

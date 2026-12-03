@@ -84,7 +84,7 @@ defmodule Bonfire.Classify.Simulate do
     boundaries = if boundaries == [], do: ["public"], else: boundaries
 
     {:ok, post} =
-      Bonfire.Posts.publish(
+      Bonfire.Common.Extend.maybe_module(Bonfire.Posts).publish(
         current_user: user,
         post_attrs: %{post_content: %{html_body: html}},
         context_id: topic.id,
@@ -102,7 +102,7 @@ defmodule Bonfire.Classify.Simulate do
   """
   def fake_post_in_group!(user, group, html \\ "<p>Hello</p>", opts \\ []) do
     {:ok, post} =
-      Bonfire.Posts.publish(
+      Bonfire.Common.Extend.maybe_module(Bonfire.Posts).publish(
         current_user: user,
         post_attrs: %{post_content: %{html_body: html}},
         publish_in: group.id,

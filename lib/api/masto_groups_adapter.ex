@@ -7,7 +7,6 @@ if Application.compile_env(:bonfire_api_graphql, :modularity) != :disabled do
       action: [mode: :internal]
 
     use Arrows
-    import Untangle
     alias Bonfire.API.GraphQL.RestAdapter
 
     @group_fields """
