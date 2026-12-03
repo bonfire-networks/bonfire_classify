@@ -11,7 +11,7 @@ if Application.compile_env(:bonfire_api_graphql, :modularity) != :disabled do
     alias Bonfire.Common.Enums
 
     alias Bonfire.API.GraphQL
-    alias Bonfire.API.GraphQL.Page
+    # alias Bonfire.API.GraphQL.Page
     alias Bonfire.API.GraphQL.FetchFields
     alias Bonfire.API.GraphQL.FetchPage
     # FetchPages,
@@ -148,71 +148,72 @@ if Application.compile_env(:bonfire_api_graphql, :modularity) != :disabled do
       })
     end
 
-    @doc """
-    Retrieves an Page of categorys according to various filters
-
-    Used by:
-    * GraphQL resolver single-parent resolution
-    """
-    def page(
-          cursor_fn,
-          page_opts,
-          base_filters \\ [],
-          data_filters \\ [],
-          count_filters \\ []
-        )
-
-    def page(
-          cursor_fn,
-          %{} = page_opts,
-          base_filters,
-          data_filters,
-          count_filters
-        ) do
-      base_q = Queries.query(Category, base_filters)
-      data_q = Queries.filter(base_q, data_filters)
-      count_q = Queries.filter(base_q, count_filters)
-
-      with {:ok, [data, counts]} <-
-             repo().transact_many(all: data_q, count: count_q) do
-        {:ok, Page.new(data, counts, cursor_fn, page_opts)}
-      end
-    end
-
-    @doc """
-    Retrieves an Pages of categorys according to various filters
-
-    Used by:
-    * GraphQL resolver bulk resolution
-    """
-    def pages(
-          cursor_fn,
-          group_fn,
-          page_opts,
-          base_filters \\ [],
-          data_filters \\ [],
-          count_filters \\ []
-        )
-
-    def pages(
-          cursor_fn,
-          group_fn,
-          page_opts,
-          base_filters,
-          data_filters,
-          count_filters
-        ) do
-      Bonfire.API.GraphQL.Pagination.pages(
-        Queries,
-        Category,
-        cursor_fn,
-        group_fn,
-        page_opts,
-        base_filters,
-        data_filters,
-        count_filters
-      )
-    end
+    # TODO: `page/5` and `pages/6` have no callers (the category fields page through FetchPage, ResolvePages and FetchFields with `Category.Queries`); before re-enabling, `Queries` must be `Category.Queries` (bare `Queries` is undefined here)
+    # @doc """
+    # Retrieves an Page of categorys according to various filters
+    #
+    # Used by:
+    # * GraphQL resolver single-parent resolution
+    # """
+    # def page(
+    #       cursor_fn,
+    #       page_opts,
+    #       base_filters \\ [],
+    #       data_filters \\ [],
+    #       count_filters \\ []
+    #     )
+    #
+    # def page(
+    #       cursor_fn,
+    #       %{} = page_opts,
+    #       base_filters,
+    #       data_filters,
+    #       count_filters
+    #     ) do
+    #   base_q = Queries.query(Category, base_filters)
+    #   data_q = Queries.filter(base_q, data_filters)
+    #   count_q = Queries.filter(base_q, count_filters)
+    #
+    #   with {:ok, [data, counts]} <-
+    #          repo().transact_many(all: data_q, count: count_q) do
+    #     {:ok, Page.new(data, counts, cursor_fn, page_opts)}
+    #   end
+    # end
+    #
+    # @doc """
+    # Retrieves an Pages of categorys according to various filters
+    #
+    # Used by:
+    # * GraphQL resolver bulk resolution
+    # """
+    # def pages(
+    #       cursor_fn,
+    #       group_fn,
+    #       page_opts,
+    #       base_filters \\ [],
+    #       data_filters \\ [],
+    #       count_filters \\ []
+    #     )
+    #
+    # def pages(
+    #       cursor_fn,
+    #       group_fn,
+    #       page_opts,
+    #       base_filters,
+    #       data_filters,
+    #       count_filters
+    #     ) do
+    #   Bonfire.API.GraphQL.Pagination.pages(
+    #     Queries,
+    #     Category,
+    #     cursor_fn,
+    #     group_fn,
+    #     page_opts,
+    #     base_filters,
+    #     data_filters,
+    #     count_filters
+    #   )
+    # end
 
     #### CATEGORY FIELD RESOLVERS
 
@@ -513,18 +514,19 @@ if Application.compile_env(:bonfire_api_graphql, :modularity) != :disabled do
       end
     end
 
-    def ensure_update_allowed(user, c) do
-      if Classify.ensure_update_allowed(user, c) do
-        :ok
-      else
-        GraphQL.not_permitted("to update this")
-      end
-    end
+    # TODO: no callers (`update_category` goes through `Categories.update`, which checks `Bonfire.Classify.ensure_update_allowed/2` itself)
+    # def ensure_update_allowed(user, c) do
+    #   if Bonfire.Classify.ensure_update_allowed(user, c) do
+    #     :ok
+    #   else
+    #     GraphQL.not_permitted("to update this")
+    #   end
+    # end
 
     # def delete_category(%{id: id}, info) do
     #   with {:ok, user} <- GraphQL.current_user_or_not_logged_in(info),
     #        {:ok, c} <- category(%{id: id}, info),
-    #        :ok <- Classify.ensure_delete_allowed(user, c),
+    #        :ok <- Bonfire.Classify.ensure_delete_allowed(user, c),
     #        {:ok, c} <- Categories.soft_delete(c, user) do
     #     {:ok, true}
     #   end

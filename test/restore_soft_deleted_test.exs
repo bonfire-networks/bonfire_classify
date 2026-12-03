@@ -40,6 +40,24 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
       assert restored.profile.name == name, "the mixins come back with it"
     end
 
+    test "Categories.get finds a live group without an unknown filter, and no longer finds a soft-deleted one" do
+      group = fake_group!(Fake.fake_user!())
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {:ok, found} = Categories.get(id(group), [:default, skip_boundary_check: true])
+          assert found.id == id(group)
+        end)
+
+      refute log =~ "Unknown query filter"
+
+      assert {:ok, pointer} = Bonfire.Common.Needles.one(id(group), skip_boundary_check: true)
+      assert {:ok, _} = Delete.soft_delete(pointer)
+
+      assert {:error, :not_found} =
+               Categories.get(id(group), [:default, skip_boundary_check: true])
+    end
+
     # a virtual's record is its pointer, so there is nothing to recreate: inserting one would fail
     test "restore_soft_deleted brings back a virtual by its pointer alone" do
       user = Fake.fake_user!()

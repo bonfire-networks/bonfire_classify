@@ -187,15 +187,13 @@ defmodule Bonfire.Classify.Category.Queries do
   def filter(q, :default) do
     filter(
       q,
-      [
-        :not_deleted,
-        preload: :tree,
-        preload: :tag,
-        preload: :profile,
-        preload: :character,
-        preload: :parent_category,
-        preload: :sensitive
-      ]
+      # :not_deleted, (a deleted category's row is removed with its pointer, so there is nothing to filter)
+      preload: :tree,
+      preload: :tag,
+      preload: :profile,
+      preload: :character,
+      preload: :parent_category,
+      preload: :sensitive
     )
   end
 
@@ -260,7 +258,8 @@ defmodule Bonfire.Classify.Category.Queries do
 
   def filter(q, {:user, nil}) do
     # private
-    filter(q, ~w(not_deleted not_disabled)a)
+    # filter(q, ~w(not_deleted not_disabled)a)
+    q
   end
 
   ## by locality
