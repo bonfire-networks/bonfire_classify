@@ -103,30 +103,32 @@ defmodule Bonfire.Classify.Category do
     |> debug("cswithtree")
   end
 
-  defp parent_category(%{parent_category: id}) when is_binary(id) do
-    id
-  end
+  # TODO: unused, only referenced from commented-out code in the changeset
+  # defp parent_category(%{parent_category: id}) when is_binary(id) do
+  #   id
+  # end
+  #
+  # defp parent_category(%{parent_category: %{id: id}}) when is_binary(id) do
+  #   id
+  # end
+  #
+  # defp parent_category(_) do
+  #   nil
+  # end
 
-  defp parent_category(%{parent_category: %{id: id}}) when is_binary(id) do
-    id
-  end
-
-  defp parent_category(_) do
-    nil
-  end
-
-  defp also_known_as(%{also_known_as: also_known_as})
-       when is_binary(also_known_as) do
-    also_known_as
-  end
-
-  defp also_known_as(%{also_known_as: %{id: id}}) when is_binary(id) do
-    id
-  end
-
-  defp also_known_as(_) do
-    nil
-  end
+  # TODO: unused, only referenced from commented-out code in the changeset
+  # defp also_known_as(%{also_known_as: also_known_as})
+  #      when is_binary(also_known_as) do
+  #   also_known_as
+  # end
+  #
+  # defp also_known_as(%{also_known_as: %{id: id}}) when is_binary(id) do
+  #   id
+  # end
+  #
+  # defp also_known_as(_) do
+  #   nil
+  # end
 
   # `user` is who edits it, whose editor's format a new bio is read in
   def update_changeset(

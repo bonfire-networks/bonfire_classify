@@ -69,16 +69,17 @@ defmodule Bonfire.Classify.Web.JoinButtonLive do
       # a pending join listens for the group's answer, which then reaches this button through `ComponentID`
       |> Bonfire.UI.Common.listen_for_request_answers(:my_membership)
 
-  defp set_clone_context({_, o}) do
-    [{:clone_context, o}]
-  end
-
-  defp set_clone_context(%{id: id}) do
-    [{:clone_context, id}]
-  end
-
-  defp set_clone_context(other) do
-    warn(other, "cannot clone_context, expected a tuple or a map with an ID")
-    []
-  end
+  # TODO: unused, nothing in the module or its template passes a clone context
+  # defp set_clone_context({_, o}) do
+  #   [{:clone_context, o}]
+  # end
+  #
+  # defp set_clone_context(%{id: id}) do
+  #   [{:clone_context, id}]
+  # end
+  #
+  # defp set_clone_context(other) do
+  #   warn(other, "cannot clone_context, expected a tuple or a map with an ID")
+  #   []
+  # end
 end

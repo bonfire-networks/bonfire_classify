@@ -29,17 +29,18 @@ defmodule Bonfire.Classify.TopicLive do
   end
 
   # TODO: preload?
-  defp crumbs(%{name: name, parent: grandparent} = _parent) do
-    crumbs(grandparent) <> crumb_link(name)
-  end
-
-  defp crumbs(%{name: name}) do
-    crumb_link(name)
-  end
-
-  defp crumbs(_) do
-    ""
-  end
+  # TODO: unused, breadcrumbs for a topic's parents are not rendered by the template
+  # defp crumbs(%{name: name, parent: grandparent} = _parent) do
+  #   crumbs(grandparent) <> crumb_link(name)
+  # end
+  #
+  # defp crumbs(%{name: name}) do
+  #   crumb_link(name)
+  # end
+  #
+  # defp crumbs(_) do
+  #   ""
+  # end
 
   def crumb_link(name) do
     "<a data-phx-link='redirect' data-phx-link-state='push' href='/+#{name}' target='_top'>#{name}</a> > "

@@ -680,7 +680,7 @@ defmodule Bonfire.Classify.LiveHandler do
 
   defp settings_gate_exempt?(_socket, _tab), do: false
 
-  defp assign_category_feed(socket, feed_id, tab, extra_filters \\ []) do
+  defp assign_category_feed(socket, feed_id, tab, extra_filters) do
     {feed_name, filters} = Keyword.pop(extra_filters, :feed_name, nil)
 
     # the group's outboxes are worked out by this page, so they scope the feed as runtime filters, kept out of its own filters

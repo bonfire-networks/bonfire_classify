@@ -739,7 +739,7 @@ defmodule Bonfire.Classify.Categories do
     end)
   end
 
-  defp do_create(creator, attrs, is_local? \\ true) do
+  defp do_create(creator, attrs, is_local?) do
     # TODO: check that the category doesn't already exist (same name and parent)
     # debug(is_local?)
 
@@ -829,7 +829,7 @@ defmodule Bonfire.Classify.Categories do
 
   defp maybe_set_initial_sensitive(category, _attrs, _is_local?), do: category
 
-  defp attrs_prepare(creator, attrs, is_local? \\ true)
+  # defp attrs_prepare(creator, attrs, is_local?)
 
   defp attrs_prepare(creator, %{without_character: without_character} = attrs, _is_local?)
        when without_character in [true, "true"] do
@@ -1024,9 +1024,10 @@ defmodule Bonfire.Classify.Categories do
     end
   end
 
-  defp attrs_mixins_with_id(attrs, category) do
-    Map.put(attrs, :id, category.id)
-  end
+  # TODO: unused, nothing puts the category's ID back into its attrs
+  # defp attrs_mixins_with_id(attrs, category) do
+  #   Map.put(attrs, :id, category.id)
+  # end
 
   ## Group membership functions
 
@@ -1207,7 +1208,8 @@ defmodule Bonfire.Classify.Categories do
         &Bonfire.Boundaries.Circles.remove_from_circles(&1, circle, skip_boundary_check: true)
       )
 
-      if demoted != [], do: info(length(demoted), "dropped moderators the origin no longer lists")
+      if demoted != [],
+        do: info(fn -> length(demoted) end, "dropped moderators the origin no longer lists")
 
       {:ok, moderators}
     end
@@ -1385,19 +1387,20 @@ defmodule Bonfire.Classify.Categories do
   defp from_bonfire?(_), do: false
 
   # `sync_remote_children/2` with the collection read here and its entries queued, as the fetch job would, except that a collection that can't be read is answered as an error rather than raised (that function raises it in dev and tests), since the origin being unreachable for a while is expected
-  defp read_remote_children(narrower) do
-    with {:ok, page} <-
-           ActivityPub.Federator.Fetcher.get_cached_or_fetch_object_json(narrower,
-             skip_contain_origin_check: true
-           ) do
-      # with the options the fetch job read it with (`RemoteFetcherWorker`): its pages read here (`mode: true`; an `:entries_async` mode skips a page it links as `first`, as Bonfire serves this collection) and its entries queued, at the depth the collection was fetched at when it was a job (`Fetcher.maybe_fetch/2`), so the collection itself counts towards `federation_incoming_max_items` as it does for any collection fetched
-      ActivityPub.Federator.Fetcher.fetch_collection(page,
-        mode: true,
-        fetch_collection_entries: :async,
-        depth: 1
-      )
-    end
-  end
+  # TODO: unused, its only callers are the commented-out `with` lines in `sync_remote_children`
+  # defp read_remote_children(narrower) do
+  #   with {:ok, page} <-
+  #          ActivityPub.Federator.Fetcher.get_cached_or_fetch_object_json(narrower,
+  #            skip_contain_origin_check: true
+  #          ) do
+  #     # with the options the fetch job read it with (`RemoteFetcherWorker`): its pages read here (`mode: true`; an `:entries_async` mode skips a page it links as `first`, as Bonfire serves this collection) and its entries queued, at the depth the collection was fetched at when it was a job (`Fetcher.maybe_fetch/2`), so the collection itself counts towards `federation_incoming_max_items` as it does for any collection fetched
+  #     ActivityPub.Federator.Fetcher.fetch_collection(page,
+  #       mode: true,
+  #       fetch_collection_entries: :async,
+  #       depth: 1
+  #     )
+  #   end
+  # end
 
   # A mirror made before groups declared `narrower` holds an actor without it, which only the group's next `Update` would bring, so it is fetched again first, once per sync interval. The interval is taken before the fetch, because the fetch updates the mirror, and that update would sync too (`update_remote_actor/2`) and fetch again: the limit makes it skip instead
   defp maybe_sync_children_of_refetched(group) do
@@ -3101,7 +3104,7 @@ defmodule Bonfire.Classify.Categories do
     end
   end
 
-  defp maybe_fetch(group_or_id, opts \\ [])
+  # defp maybe_fetch(group_or_id, opts)
   defp maybe_fetch(%{id: _} = group, _opts), do: {:ok, group}
   defp maybe_fetch(id, opts) when is_binary(id), do: get(id, opts)
 
@@ -3643,6 +3646,12 @@ defmodule Bonfire.Classify.Categories do
   `Join` means membership, and nothing is sent back as a `Follow`. The member is still made a follower HERE, unfederated, because the group's posts are delivered to its followers, whereas Mobilizon (which sends `Join` alone) delivers to its members collection. `Leave` drops membership and that follow with it, but keeps a follow they sent themselves, which is what lets someone keep reading a group after leaving it.
 
   An `invite_only` group refuses, and we answer nothing at all: a `Reject` would be more honest but it resets the sender's button and invites the same request again, and silence is what Mobilizon does too.
+
+  ## A group as the object of an activity
+
+  Receives a group that arrives as the OBJECT of an activity, e.g. a `Create{Group}`.
+
+  That is the same thing as meeting its actor, with the same fields, policy flags and moderators, so it resolves through the actor path rather than mapping AS2 a second time. Mapping it here separately is what let the two drift: this clause used to pass the raw AS2 map through as `category:` with a hardcoded boundary, so a community that arrived this way had no name, no summary and none of its declared policy.
   """
   def ap_receive_activity(actor, %{data: %{"type" => type}} = activity, object)
       when type in ["Follow", "Join", "Leave"] do
@@ -3792,11 +3801,6 @@ defmodule Bonfire.Classify.Categories do
     end
   end
 
-  @doc """
-  Receives a group that arrives as the OBJECT of an activity, e.g. a `Create{Group}`.
-
-  That is the same thing as meeting its actor, with the same fields, policy flags and moderators, so it resolves through the actor path rather than mapping AS2 a second time. Mapping it here separately is what let the two drift: this clause used to pass the raw AS2 map through as `category:` with a hardcoded boundary, so a community that arrived this way had no name, no summary and none of its declared policy.
-  """
   def ap_receive_activity(creator, activity, %{data: %{"id" => ap_id, "type" => type}} = object)
       when is_binary(ap_id) and is_binary(type) do
     if type in ActivityPub.Config.supported_actor_types() do
@@ -4216,7 +4220,7 @@ defmodule Bonfire.Classify.Categories do
                  group,
                  adapter_utils().collection_target_id(data)
                ) do
-          info(length(moderators), "re-synced the moderators of a mirrored group")
+          info(fn -> length(moderators) end, "re-synced the moderators of a mirrored group")
           {:ok, group}
         end
       end

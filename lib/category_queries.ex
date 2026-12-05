@@ -135,11 +135,12 @@ defmodule Bonfire.Classify.Category.Queries do
     where(q, [category: f, profile: p], f.name == ^name)
   end
 
-  def filter(q, {:id, id}) when is_binary(id),
-    do: where(q, [category: c], c.id == ^id)
-
-  def filter(q, {:id, ids}) when is_list(ids),
-    do: where(q, [category: c], c.id in ^ids)
+  # TODO: duplicates of the two `{:id, ...}` clauses near the top, which match the same args
+  # def filter(q, {:id, id}) when is_binary(id),
+  #   do: where(q, [category: c], c.id == ^id)
+  #
+  # def filter(q, {:id, ids}) when is_list(ids),
+  #   do: where(q, [category: c], c.id in ^ids)
 
   def filter(q, {:id, {:gte, id}}) when is_binary(id),
     do: where(q, [category: c], c.id >= ^id)

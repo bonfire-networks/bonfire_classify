@@ -168,12 +168,6 @@ defmodule Bonfire.Classify.Boundaries do
   defp members_role_for_participation_slug(_), do: :contribute
 
   @doc """
-  Derives the layer2 toggle state from a group's current dimension slugs.
-  Mirrors the logic in `Bonfire.UI.Groups.GroupBoundaryEditorLive.derive_layer2_state/2`.
-
-  TODO: `:discoverable`, `:nonmembers_may_post`, `:federate` mappings are currently hardcoded here and in `dims_from_layer2_overrides/2`; they should instead be driven by config (e.g. each `layer2_toggles` entry declaring which dim key/value it maps to).
-  """
-  @doc """
   Layer-2 toggle definitions from `:bonfire_classify, :layer2_toggles` config. The `label`/ `description`/`help` strings use `l/1` in config (evaluated once at boot under the default locale), so they're re-localised per-request for display via the shared `localise_tree/3`.
   """
   def layer2_toggles do
@@ -200,6 +194,12 @@ defmodule Bonfire.Classify.Boundaries do
     )
   end
 
+  @doc """
+  Derives the layer2 toggle state from a group's current dimension slugs.
+  Mirrors the logic in `Bonfire.UI.Groups.GroupBoundaryEditorLive.derive_layer2_state/2`.
+
+  TODO: `:discoverable`, `:nonmembers_may_post`, `:federate` mappings are currently hardcoded here and in `dims_from_layer2_overrides/2`; they should instead be driven by config (e.g. each `layer2_toggles` entry declaring which dim key/value it maps to).
+  """
   def layer2_from_dims(%{} = dims) do
     visibility = dims[:visibility]
 
