@@ -16,9 +16,10 @@ defmodule Bonfire.Classify.Boundaries.GroupModeratorsGrantDataMigration do
 
   @impl DataMigration
   def base_query do
+    # the groups themselves, with the settings that granting the moderators' role reads (one settings query per batch)
     from(c in Bonfire.Classify.Category,
       where: c.type == :group,
-      select: %{id: c.id}
+      preload: [:settings]
     )
   end
 

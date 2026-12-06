@@ -238,7 +238,11 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
 
       Bonfire.Boundaries.Scaffold.Instance.upsert_verbs_acls_and_grants()
 
-      Bonfire.Boundaries.Scaffold.Groups.DataMigration.migrate([%{id: group.id}])
+      # its row as the runner gets it, from `base_query`
+      Bonfire.Boundaries.Scaffold.Groups.DataMigration.base_query()
+      |> Ecto.Query.where([c], c.id == ^group.id)
+      |> Bonfire.Common.Repo.all()
+      |> Bonfire.Boundaries.Scaffold.Groups.DataMigration.migrate()
 
       member_read = Bonfire.Classify.Categories.get(group.id, current_user: member)
       moderator_read = Bonfire.Classify.Categories.get(group.id, current_user: moderator)

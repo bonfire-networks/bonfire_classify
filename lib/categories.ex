@@ -2371,14 +2371,16 @@ defmodule Bonfire.Classify.Categories do
     end
   end
 
-  # pin a group to the user's sidebar (idempotent; Pins handles boundary/federation/notify for Categories)
+  # pin a group to the user's sidebar (idempotent; Pins handles boundary/federation/notify for Categories). A remote member has no sidebar here
   defp maybe_pin_to_sidebar(current_user, group) do
-    Utils.maybe_apply(
-      Bonfire.Social.Pins,
-      :pin,
-      [current_user, group, nil, [skip_boundary_check: true]],
-      current_user: current_user
-    )
+    if local?(current_user),
+      do:
+        Utils.maybe_apply(
+          Bonfire.Social.Pins,
+          :pin,
+          [current_user, group, nil, [skip_boundary_check: true]],
+          current_user: current_user
+        )
   end
 
   @doc """

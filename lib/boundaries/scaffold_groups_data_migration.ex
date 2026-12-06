@@ -16,9 +16,10 @@ defmodule Bonfire.Boundaries.Scaffold.Groups.DataMigration do
   def base_query do
     # Query all groups — get_or_create_stereotype_circle is idempotent,
     # so running this on groups that already have a members circle is safe.
+    # the groups themselves, with the settings that granting the moderators' role and `migrate_dcv` read (one settings query per batch)
     from(c in Bonfire.Classify.Category,
       where: c.type == :group,
-      select: %{id: c.id}
+      preload: [:settings]
     )
   end
 
