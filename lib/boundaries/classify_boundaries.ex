@@ -53,7 +53,8 @@ defmodule Bonfire.Classify.Boundaries do
          :ok <- sync_activity_pub_visibility(group, visibility, creator),
          :ok <- maybe_apply_participation_custom(group, creator, participation),
          :ok <- grant_member_access(group, visibility, participation, creator),
-         :ok <- store_default_content_visibility(group, default_content_visibility, creator) do
+         {:ok, group} <-
+           store_default_content_visibility(group, default_content_visibility, creator) do
       # NOTE: the preset a group was created from is NOT stored. It is computable from the dimensions (`Presets.preset_slug_from_dims/1`), and a stored copy only goes stale the first time someone edits the boundaries, which is what `group_icon/2` used to show. `attrs[:preset_slug]` is still accepted as INPUT, since it selects the dimensions this group starts with.
 
       {:ok, group}
@@ -491,7 +492,8 @@ defmodule Bonfire.Classify.Boundaries do
          :ok <- sync_activity_pub_visibility(group, visibility, writer),
          :ok <- maybe_apply_participation_custom(group, writer, participation),
          :ok <- grant_member_access(group, visibility, participation, writer),
-         :ok <- store_default_content_visibility(group, default_content_visibility, writer) do
+         {:ok, group} <-
+           store_default_content_visibility(group, default_content_visibility, writer) do
       # its visibility decides which search index it belongs in, so it is reindexed once its new ACLs are on, and search moves it out of the index it no longer belongs in
       maybe_apply(Bonfire.Search, :maybe_index, [group, nil, creator], creator)
 
@@ -509,7 +511,7 @@ defmodule Bonfire.Classify.Boundaries do
   """
   def maybe_federate_actor_update(group) do
     # preloaded here, for the push below too: its own locality check raises rather than guessing when `peered` is missing, and the rescue would then silently send nothing
-    group = repo().maybe_preload(group, character: [:peered])
+    group = Bonfire.Classify.Categories.preload_group(group)
 
     if local_ap_actor(group) do
       best_effort_federate("actor update", fn ->
@@ -558,7 +560,7 @@ defmodule Bonfire.Classify.Boundaries do
   """
   def maybe_federate_unarchive(group, user) do
     # preloaded here, for the pushes too (as in `maybe_federate_actor_update/1`): their locality checks raise rather than guess when `peered` is missing, and the rescue would then silently send nothing
-    group = repo().maybe_preload(group, character: [:peered])
+    group = Bonfire.Classify.Categories.preload_group(group)
 
     if local_ap_actor(group) do
       best_effort_federate("unarchive", fn ->
@@ -576,7 +578,7 @@ defmodule Bonfire.Classify.Boundaries do
   """
   def local_ap_actor(group) do
     # `character: [:peered]` rather than a bare `:peered`, and loaded HERE rather than left to the locality check, which deliberately raises rather than guessing when it is missing
-    group = repo().maybe_preload(group, character: [:peered])
+    group = Bonfire.Classify.Categories.preload_group(group)
 
     if maybe_apply(Bonfire.Federate.ActivityPub.AdapterUtils, :is_local?, [group],
          fallback_return: false
@@ -782,7 +784,7 @@ defmodule Bonfire.Classify.Boundaries do
 
   def list_post_audiences(%{type: :group} = group) do
     # for the locality check in `also_offered/1`
-    group = repo().maybe_preload(group, character: [:peered])
+    group = Bonfire.Classify.Categories.preload_group(group)
     visibility = group_visibility(group)
 
     broadest =
@@ -872,7 +874,7 @@ defmodule Bonfire.Classify.Boundaries do
     case resolve_post_group(category, current_user) do
       %{type: :group} = group ->
         # for the locality check in `also_offered/1`
-        group = repo().maybe_preload(group, character: [:peered])
+        group = Bonfire.Classify.Categories.preload_group(group)
         # read-only: this runs whenever a reply composer opens
         acl_ids = reply_to |> Controlleds.list_all_acls_on_object() |> Enum.map(& &1.id)
         on_parent? = &(id(ScaffoldGroups.find_stereotype_acl(group, &1)) in acl_ids)
@@ -903,6 +905,8 @@ defmodule Bonfire.Classify.Boundaries do
   def post_boundary_options(category, options, reply_to) do
     case resolve_post_group(category, current_user(options)) do
       %{type: :group} = group ->
+        # settings: the group's custom roles are read from its own settings when its ACLs are set up
+        group = repo().maybe_preload(group, :settings)
         {:ok, moderators_acl} = ScaffoldGroups.moderators_acl(group)
 
         if id(reply_to),
@@ -1215,7 +1219,8 @@ defmodule Bonfire.Classify.Boundaries do
 
   defp acting_as(_nobody_known), do: [current_user: nil]
 
-  defp store_default_content_visibility(_group, nil, _user), do: :ok
+  # returns the group with its settings as saved, so a caller that passes the group on doesn't hand out settings loaded before they were written
+  defp store_default_content_visibility(group, nil, _user), do: {:ok, group}
 
   defp store_default_content_visibility(group, slug, user) do
     info(slug, "store_default_content_visibility for group #{id(group)}")
@@ -1227,13 +1232,18 @@ defmodule Bonfire.Classify.Boundaries do
     #     _ -> slug
     #   end
 
-    Bonfire.Common.Settings.put(
-      [:default_content_visibility],
-      slug,
-      [scope: group] ++ acting_as(user)
-    )
-    |> info("sdcv: stored #{inspect(slug)} for group #{id(group)}")
+    case Bonfire.Common.Settings.put(
+           [:default_content_visibility],
+           slug,
+           [scope: group] ++ acting_as(user)
+         )
+         |> info("sdcv: stored #{inspect(slug)} for group #{id(group)}") do
+      {:ok, %Bonfire.Data.Identity.Settings{} = settings} ->
+        {:ok, Map.put(group, :settings, settings)}
 
-    :ok
+      other ->
+        err(other, "failed to store default_content_visibility for group")
+        {:ok, group}
+    end
   end
 end

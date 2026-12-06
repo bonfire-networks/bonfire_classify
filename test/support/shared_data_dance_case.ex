@@ -1,9 +1,6 @@
 defmodule Bonfire.Classify.SharedDataDanceCase do
   use ExUnit.CaseTemplate
-  import Tesla.Mock
-  import Untangle
   import Bonfire.UI.Common.Testing.Helpers
-  import Bonfire.Classify.Simulate
 
   setup_all tags do
     Bonfire.Common.Test.Interactive.setup_test_repo(tags)

@@ -165,7 +165,7 @@ defmodule Bonfire.Boundaries.Scaffold.Groups do
           for {circle, role} <- circle_roles,
               do:
                 Bonfire.Boundaries.Grants.grant_role(id(circle), acl, role,
-                  current_user: group,
+                  scope: group,
                   skip_boundary_check: true
                 )
 

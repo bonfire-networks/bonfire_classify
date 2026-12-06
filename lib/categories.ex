@@ -141,6 +141,14 @@ defmodule Bonfire.Classify.Categories do
     end
   end
 
+  @doc """
+  Preloads what is needed to treat a group (or category or topic) as an actor: `character: [:peered]`, which says whether it is local (read by `is_local?` and when building canonical URLs, which raise rather than guess when it is missing). `extra` adds more, eg. `:settings` for callers that read the group's own settings.
+
+  Takes what `maybe_preload` takes (a struct, a list of them, `{:ok, struct}`, an id or nil).
+  """
+  def preload_group(group, extra \\ []),
+    do: repo().maybe_preload(group, List.wrap(extra) ++ [character: [:peered]])
+
   # queries
 
   def one(filters, opts \\ []) do
@@ -328,7 +336,7 @@ defmodule Bonfire.Classify.Categories do
 
   # a mirrored topic's posts only arrive through a follow, so there is nothing to ring until one is followed, or asked for (the remote's Accept may still be pending). Those not yet ringing, that is: one already ringing is shown as such
   defp needing_follow_to_bell(user, topics, on_ids) do
-    topics = repo().maybe_preload(topics, character: [:peered])
+    topics = preload_group(topics)
 
     social = maybe_module(Bonfire.Social)
     follows = maybe_module(Bonfire.Social.Graph.Follows)
@@ -751,6 +759,9 @@ defmodule Bonfire.Classify.Categories do
     with {:ok, category} <-
            repo().transact_with(fn ->
              with {:ok, category} <- repo().insert(cs) do
+               # settings: custom roles are read from the group's own settings while its boundaries are set up
+               category = repo().maybe_preload(category, :settings)
+
                Bonfire.Classify.Boundaries.init_boundaries(
                  e(attrs, :type, nil),
                  category,
@@ -796,7 +807,7 @@ defmodule Bonfire.Classify.Categories do
       if is_local? && creator do
         parent_group =
           e(attrs, :parent_category, nil)
-          |> repo().maybe_preload(character: [:peered])
+          |> preload_group()
 
         maybe_federate_topic_added(creator, category, parent_group)
       end
@@ -1242,7 +1253,7 @@ defmodule Bonfire.Classify.Categories do
 
   # only a group we mirror has an origin to re-sync from
   defp mirrored_group_of(%Category{} = group) do
-    group = repo().maybe_preload(group, character: [:peered])
+    group = preload_group(group, :settings)
     if local?(group), do: nil, else: group
   end
 
@@ -1755,7 +1766,7 @@ defmodule Bonfire.Classify.Categories do
              current_user: current_user,
              verbs: {:any, [:see, :read, :request]}
            ),
-         group = repo().maybe_preload(group, character: [:peered]),
+         group = preload_group(group),
          {:ok, circle} <- members_circle(group) do
       skip? = Keyword.get(opts, :skip_boundary_check, false)
 
@@ -1860,7 +1871,7 @@ defmodule Bonfire.Classify.Categories do
   """
   def follow_group(current_user, group_or_id, opts \\ []) do
     # for `maybe_sync_remote_children/1` below (an id is passed through as it is, and not synced)
-    group_or_id = repo().maybe_preload(group_or_id, character: [:peered])
+    group_or_id = preload_group(group_or_id)
 
     follows = maybe_module(Bonfire.Social.Graph.Follows)
 
@@ -1943,12 +1954,17 @@ defmodule Bonfire.Classify.Categories do
     join_verb = Bonfire.Boundaries.Verbs.get_id!(:join)
 
     with {:ok, group} <- join_request_group(admin, request_or_id),
-         group = repo().maybe_preload(group, character: [:peered]),
+         group = preload_group(group, :settings),
          # deleted once accepted, as a follow request is: that also removes its notification from any open feed, so the row cannot be accepted twice
          requests when not is_nil(requests) <- maybe_module(Bonfire.Social.Requests),
          {:ok, follow} <-
            requests.accept_and_delete(request_or_id, join_verb, accept_opts),
-         requester = e(follow, :edge, :subject, nil) || e(follow, :edge, :subject_id, nil),
+         # settings: following the group for them reads their settings (whether they federate)
+         requester =
+           repo().maybe_preload(
+             e(follow, :edge, :subject, nil) || e(follow, :edge, :subject_id, nil),
+             :settings
+           ),
          {:ok, circle} <- members_circle(group) do
       if requester do
         # asked before they are in
@@ -2101,7 +2117,7 @@ defmodule Bonfire.Classify.Categories do
   end
 
   def leave_group(current_user, group, opts) do
-    group = repo().maybe_preload(group, character: [:peered])
+    group = preload_group(group)
 
     # whoever leaves is removed from the members circle without a circle check (nobody holds one over a stereotype circle), so the person acting must be the one leaving: a call that names another person as acting is refused. Only what comes FROM the federation (`incoming: true`, the person's own `Leave`, already authenticated as theirs) names no local person acting
     acting = e(opts, :current_user, nil) || current_user
@@ -2285,7 +2301,7 @@ defmodule Bonfire.Classify.Categories do
   def members_left(pairs) do
     for {circle_id, person_id} <- pairs, group_id = group_of_members_circle(circle_id) do
       with {:ok, group} <- get(group_id, skip_boundary_check: true) do
-        group = repo().maybe_preload(group, character: [:peered])
+        group = preload_group(group)
         tell_members_of_leave(group, person_id)
       end
     end
@@ -2396,9 +2412,10 @@ defmodule Bonfire.Classify.Categories do
   # what adding a member and a moderator both start with: a group the adder moderates, and the person, with `character.peered` loaded so each one's locality rule and `member_role/2` can tell it without an on-demand (raising) preload
   defp fetch_group_and_person(admin, group_or_id, user_or_id) do
     with {:ok, group} <- maybe_fetch_with_verb(admin, :mediate, group_or_id),
-         group = repo().maybe_preload(group, character: [:peered]),
+         group = preload_group(group),
          {:ok, user} <- Bonfire.Common.Needles.get(user_or_id, current_user: admin) do
-      {:ok, group, repo().maybe_preload(user, character: [:peered])}
+      # settings: adding them follows the group for them, which reads their settings (whether they federate)
+      {:ok, group, repo().maybe_preload(user, [:settings, character: [:peered]])}
     end
   end
 
@@ -2410,11 +2427,8 @@ defmodule Bonfire.Classify.Categories do
   Refuses a group hosted elsewhere (`{:error, :hosted_elsewhere}`), whose membership belongs to its own instance, and the group's last moderator (`{:error, :last_moderator}`). Someone with no part in the group (no membership, follow or request) is left alone and nothing is sent.
   """
   def remove_member(admin, group_or_id, user_or_id, _opts \\ []) do
-    with {:ok, group} <- maybe_fetch_with_verb(admin, :mediate, group_or_id),
-         group = repo().maybe_preload(group, character: [:peered]),
+    with {:ok, group, user} <- fetch_group_and_person(admin, group_or_id, user_or_id),
          true <- local?(group) or {:error, :hosted_elsewhere},
-         {:ok, user} <- Bonfire.Common.Needles.get(user_or_id, current_user: admin),
-         user = repo().maybe_preload(user, character: [:peered]),
          {:ok, circle} <- members_circle(group),
          :ok <- keep_a_moderator(group, user) do
       join_verb = Bonfire.Boundaries.Verbs.get_id!(:join)
@@ -2495,7 +2509,7 @@ defmodule Bonfire.Classify.Categories do
           do: objects.delete(post, current_user: current_user),
           else: {:error, :not_found}
       else
-        group = repo().maybe_preload(group, character: [:peered])
+        group = preload_group(group)
 
         # one of our moderators removing it from a group hosted elsewhere: the removal goes to the group, and the group's echo of it is what removes it here (`Objects.ap_receive_activity/3`), so it is pending until then, unless asked to apply it now as well
         pending? = !!(moderations && moderations.moderating_elsewhere?(group, current_user))
@@ -2666,7 +2680,7 @@ defmodule Bonfire.Classify.Categories do
   """
   def remove_moderator(admin, group_or_id, user_or_id, _opts \\ []) do
     with {:ok, group} <- maybe_fetch_with_verb(admin, :mediate, group_or_id),
-         group = repo().maybe_preload(group, character: [:peered]),
+         group = preload_group(group),
          :ok <- hosted_here(group),
          {:ok, user} <- Bonfire.Common.Needles.get(user_or_id, current_user: admin),
          :ok <- keep_a_moderator(group, user),
@@ -3136,7 +3150,7 @@ defmodule Bonfire.Classify.Categories do
   end
 
   def update(user, %Category{} = category, attrs, is_local?) do
-    category = repo().maybe_preload(category, character: [:peered])
+    category = preload_group(category)
 
     # a mirror is updated from its origin (`update_remote_actor/2`, not a local edit); a local edit of one is refused, as its name is its origin's to say
     if Classify.ensure_update_allowed(user, category) and
@@ -3247,7 +3261,7 @@ defmodule Bonfire.Classify.Categories do
       # `character: [:peered]` because the federation act classifies the actor's locality, and that check raises rather than guessing when `peered` is not loaded
       category =
         repo().maybe_preload(category, [:settings, :character, profile: [:icon, :image]])
-        |> repo().maybe_preload(character: [:peered])
+        |> preload_group()
 
       maybe_apply(Bonfire.Social.Objects, :maybe_generic_delete, [
         Category,
@@ -3461,7 +3475,7 @@ defmodule Bonfire.Classify.Categories do
 
   # returns the updated Category, NOT an actor (unlike `update_local_actor/2`, whose caller is the AP library): callers here are Bonfire-side and thread the local object onwards — `create_remote_actor/1` for one uses the result as the character it returns
   def update_remote_actor(%Category{} = cat, params) do
-    cat = repo().maybe_preload(cat, character: [:peered])
+    cat = preload_group(cat)
     {declarations, params} = Map.pop(params, :remote_declarations)
 
     with {:ok, cat} <- __MODULE__.update(:skip_boundary_check, cat, params, false) do
@@ -3471,7 +3485,7 @@ defmodule Bonfire.Classify.Categories do
           {:ok, %Category{} = updated} -> updated
           _ -> cat
         end
-        |> repo().maybe_preload(character: [:peered])
+        |> preload_group()
 
       # and then the topics and subgroups it lists, which may be new: last, since fetching them (inline when Oban runs jobs so, as in tests) files each under this group, which must be done being updated
       # with the actor just fetched or received, so not fetched again for a `narrower` it lacks
@@ -3873,7 +3887,7 @@ defmodule Bonfire.Classify.Categories do
     with ap_id when is_binary(ap_id) <- ActivityPub.Object.get_ap_id(group_ap_id),
          {:ok, %Category{} = group} <-
            adapter_utils().get_character_by_ap_id(ap_id),
-         group = repo().maybe_preload(group, character: [:peered]),
+         group = preload_group(group),
          false <- local?(group) do
       {:ok, group}
     else
@@ -3946,7 +3960,7 @@ defmodule Bonfire.Classify.Categories do
   # The new membership state is pushed to the joiner's open pages showing the join pending (`tell_joiner_pages/3`), rather than waiting for their next page load.
   defp settle_join(joiner, group, true = _accepted?) do
     # for the record that tells them (`tell_joiner_they_joined/2`), which classifies the group as local or not
-    group = repo().maybe_preload(group, character: [:peered])
+    group = preload_group(group)
 
     if requested?(joiner, Bonfire.Boundaries.Verbs.get_id!(:join), group) do
       # asked before they are in
@@ -4195,7 +4209,7 @@ defmodule Bonfire.Classify.Categories do
   defp group_from_ap_object(%{pointer_id: pointer_id}, follower) when is_binary(pointer_id) do
     with {:ok, group} <-
            maybe_fetch(pointer_id, current_user: follower, verbs: {:any, [:see, :read, :request]}),
-         group = repo().maybe_preload(group, character: [:peered]) do
+         group = preload_group(group) do
       # a refusal a retry won't change, so the delivery job is cancelled rather than retried
       # was `Bonfire.Social.is_local?(repo().maybe_preload(group, character: [:peered]))`, which preloaded inside the call: the group is preloaded where it is fetched, above
       if local?(group),

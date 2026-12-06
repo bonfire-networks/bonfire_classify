@@ -248,7 +248,7 @@ defmodule Bonfire.Classify.LiveHandler do
 
     with {:ok, category, view_mode} <-
            Categories.get_visible(id, current_user, settings?: opts[:settings?] == true) do
-      category = repo().maybe_preload(category, character: [:peered])
+      category = Categories.preload_group(category)
 
       redirect_group =
         if opts[:redirect_topics_into_group] == true and
