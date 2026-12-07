@@ -1,0 +1,695 @@
+#: lib/web/components/settings/settings_live.sface:27
+#, elixir-autogen, elixir-format
+msgid "A short description to help you remember what this topic is about"
+msgstr ""
+
+#: lib/runtime_config.ex:78
+#, elixir-autogen, elixir-format
+msgid "Activities from all known groups and topics"
+msgstr ""
+
+#: lib/runtime_config.ex:63
+#, elixir-autogen, elixir-format
+msgid "Activities from the groups you joined"
+msgstr ""
+
+#: lib/runtime_config.ex:76
+#, elixir-autogen, elixir-format
+msgid "All known groups"
+msgstr ""
+
+#: lib/web/components/nav/categories_sidebar_live.sface:12
+#: lib/web/components/nav/topics_nav/topics_nav_live.sface:10
+#, elixir-autogen, elixir-format
+msgid "All topics"
+msgstr ""
+
+#: lib/runtime_config.ex:238
+#, elixir-autogen, elixir-format
+msgid "Announcement channel"
+msgstr ""
+
+#: lib/web/components/category_actions/group_topics_picker_live.ex:61
+#, elixir-autogen, elixir-format
+msgid "Apply"
+msgstr ""
+
+#: lib/web/components/category_actions/group_topics_picker_live.ex:59
+#, elixir-autogen, elixir-format
+msgid "Apply the new settings to its topics too?"
+msgstr ""
+
+#: lib/web/components/settings/settings_live.sface:49
+#, elixir-autogen, elixir-format
+msgid "Archive"
+msgstr ""
+
+#: lib/web/components/settings/settings_live.sface:41
+#: lib/web/components/settings/settings_live.sface:44
+#: lib/web/components/settings/settings_live.sface:57
+#, elixir-autogen, elixir-format
+msgid "Archive this topic"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:1110
+#, elixir-autogen, elixir-format
+msgid "Archived"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:1090
+#, elixir-autogen, elixir-format
+msgid "Auto-join disabled."
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:1085
+#, elixir-autogen, elixir-format
+msgid "Auto-join enabled."
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:1173
+#, elixir-autogen, elixir-format
+msgid "Background image changed!"
+msgstr ""
+
+#: lib/web/components/category_actions/group_topics_picker_live.ex:56
+#, elixir-autogen, elixir-format
+msgid "Be notified about some of its topics too?"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:974
+#: lib/web/classify_live_handler.ex:1023
+#, elixir-autogen, elixir-format
+msgid "Boundary updated!"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:14
+#: lib/web/classify_live_handler.ex:14
+#, elixir-autogen, elixir-format
+msgid "Categorise content. Integrates with other extensions such as Tag, Topics, Groups..."
+msgstr ""
+
+#: lib/web/components/category_header_aside/category_header_aside_live.sface:10
+#, elixir-autogen, elixir-format
+msgid "Category actions"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:942
+#, elixir-autogen, elixir-format
+msgid "Category updated!"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:10
+#, elixir-autogen, elixir-format
+msgid "Classify"
+msgstr ""
+
+#: lib/web/components/appearance/appearance_live.sface:8
+#, elixir-autogen, elixir-format
+msgid "Colour"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:773
+#, elixir-autogen, elixir-format
+msgid "Could not create, please try again."
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:769
+#, elixir-autogen, elixir-format
+msgid "Could not create: %{reason}"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:1050
+#, elixir-autogen, elixir-format
+msgid "Could not update boundary"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:1047
+#, elixir-autogen, elixir-format
+msgid "Could not update boundary: %{reason}"
+msgstr ""
+
+#: lib/web/components/create_old/new_category_live.sface:34
+#, elixir-autogen, elixir-format
+msgid "Create"
+msgstr ""
+
+#: lib/web/components/create_old/new_category_live.sface:38
+#, elixir-autogen, elixir-format
+msgid "Create a new sub-topic"
+msgstr ""
+
+#: lib/web/components/create_old/new_category_live.sface:39
+#, elixir-autogen, elixir-format
+msgid "Create a new top-level topic"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:746
+#, elixir-autogen, elixir-format
+msgid "Created!"
+msgstr ""
+
+#: lib/web/components/nav/categories_sidebar_live.sface:10
+#: lib/web/components/nav/categories_sidebar_live.sface:23
+#: lib/web/components/nav/categories_sidebar_live.sface:36
+#, elixir-autogen, elixir-format
+msgid "Current Page:"
+msgstr ""
+
+#: lib/web/components/settings/settings_live.sface:36
+#, elixir-autogen, elixir-format
+msgid "Danger zone"
+msgstr ""
+
+#: extensions/bonfire_classify/lib/categories.ex:1
+#, elixir-autogen, elixir-format
+msgid "Delete this category"
+msgstr ""
+
+#: lib/web/components/create_old/new_category_live.sface:49
+#, elixir-autogen, elixir-format
+msgid "Describe your category..."
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:1078
+#, elixir-autogen, elixir-format
+msgid "Done."
+msgstr ""
+
+#: lib/web/components/settings/settings_live.sface:22
+#, elixir-autogen, elixir-format
+msgid "Edit the description"
+msgstr ""
+
+#: lib/web/components/settings/settings_live.sface:7
+#, elixir-autogen, elixir-format
+msgid "Edit the topic name"
+msgstr ""
+
+#: lib/runtime_config.ex:172
+#, elixir-autogen, elixir-format
+msgid "Federate to other instances"
+msgstr ""
+
+#: lib/web/components/category_actions/group_topics_picker_live.ex:62
+#, elixir-autogen, elixir-format
+msgid "Follow"
+msgstr ""
+
+#: lib/web/components/category_actions/join_button_live.sface:140
+#: lib/web/components/category_actions/join_button_live.sface:151
+#, elixir-autogen, elixir-format
+msgid "Follow group"
+msgstr ""
+
+#: lib/web/components/category_actions/group_topics_picker_live.ex:55
+#, elixir-autogen, elixir-format
+msgid "Follow some of its topics too?"
+msgstr ""
+
+#: lib/web/components/nav/categories_sidebar_live.sface:38
+#, elixir-autogen, elixir-format
+msgid "Followed topics"
+msgstr ""
+
+#: lib/web/components/category_actions/join_button_live.sface:37
+#: lib/web/components/category_actions/join_button_live.sface:142
+#: lib/web/components/category_actions/join_button_live.sface:257
+#, elixir-autogen, elixir-format
+msgid "Following"
+msgstr ""
+
+#: lib/web/components/settings/settings_live.sface:3
+#, elixir-autogen, elixir-format
+msgid "General"
+msgstr ""
+
+#: lib/web/components/category_actions/category_actions_live.sface:9
+#, elixir-autogen, elixir-format
+msgid "Group"
+msgstr ""
+
+#: lib/runtime_config.ex:31
+#, elixir-autogen, elixir-format
+msgid "Group members"
+msgstr ""
+
+#: lib/runtime_config.ex:52
+#, elixir-autogen, elixir-format
+msgid "Group members may participate"
+msgstr ""
+
+#: lib/runtime_config.ex:37
+#, elixir-autogen, elixir-format
+msgid "Group moderators"
+msgstr ""
+
+#: lib/runtime_config.ex:46
+#, elixir-autogen, elixir-format
+msgid "Group moderators may moderate"
+msgstr ""
+
+#: lib/web/components/appearance/appearance_live.sface:22
+#, elixir-autogen, elixir-format
+msgid "Icon"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:1147
+#, elixir-autogen, elixir-format
+msgid "Icon changed!"
+msgstr ""
+
+#: lib/web/components/category_actions/join_button_live.sface:180
+#, elixir-autogen, elixir-format
+msgid "Join group"
+msgstr ""
+
+#: lib/web/components/category_actions/category_actions_live.sface:28
+#: lib/web/components/category_actions/join_button_live.sface:117
+#: lib/web/components/category_actions/join_button_live.sface:226
+#, elixir-autogen, elixir-format
+msgid "Joined"
+msgstr ""
+
+#: lib/web/components/category_actions/join_button_live.sface:93
+#: lib/web/components/category_actions/join_button_live.sface:192
+#: lib/web/components/category_actions/join_button_live.sface:200
+#, elixir-autogen, elixir-format
+msgid "Joining…"
+msgstr ""
+
+#: lib/web/components/category_actions/withdraw_join_request_live.sface:15
+#, elixir-autogen, elixir-format
+msgid "Keep request"
+msgstr ""
+
+#: lib/web/components/category_actions/join_button_live.sface:110
+#: lib/web/components/category_actions/join_button_live.sface:233
+#: lib/web/components/category_actions/leave_group_confirm_live.sface:33
+#, elixir-autogen, elixir-format
+msgid "Leave group"
+msgstr ""
+
+#: lib/web/components/category_header_aside/category_header_aside_live.sface:148
+#: lib/web/components/category_header_aside/category_header_aside_live.sface:149
+#, elixir-autogen, elixir-format
+msgid "Leave the group"
+msgstr ""
+
+#: lib/web/components/category_actions/leave_group_confirm_live.sface:31
+#, elixir-autogen, elixir-format
+msgid "Leaving…"
+msgstr ""
+
+#: lib/web/components/category_actions/join_button_live.sface:20
+#: lib/web/components/category_actions/join_button_live.sface:57
+#: lib/web/components/category_actions/join_button_live.sface:108
+#, elixir-autogen, elixir-format
+msgid "Loading…"
+msgstr ""
+
+#: lib/web/components/nav/topics_nav/topics_nav_live.sface:15
+#, elixir-autogen, elixir-format
+msgid "Local"
+msgstr ""
+
+#: lib/runtime_config.ex:211
+#, elixir-autogen, elixir-format
+msgid "Local community"
+msgstr ""
+
+#: lib/web/components/nav/categories_sidebar_live.sface:25
+#, elixir-autogen, elixir-format
+msgid "Local topics"
+msgstr ""
+
+#: lib/runtime_config.ex:178
+#, elixir-autogen, elixir-format
+msgid "Moderators review each join request. Posts are a separate setting."
+msgstr ""
+
+#: lib/runtime_config.ex:61
+#, elixir-autogen, elixir-format
+msgid "My groups"
+msgstr ""
+
+#: lib/web/components/category_header_aside/category_header_aside_live.sface:24
+#, elixir-autogen, elixir-format
+msgid "New topic"
+msgstr ""
+
+#: lib/runtime_config.ex:182
+#, elixir-autogen, elixir-format
+msgid "Non-members can post"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:1100
+#, elixir-autogen, elixir-format
+msgid "Notifications for new users disabled."
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:1095
+#, elixir-autogen, elixir-format
+msgid "Notifications for new users enabled."
+msgstr ""
+
+#: lib/web/components/category_actions/group_topics_picker_live.ex:63
+#, elixir-autogen, elixir-format
+msgid "Notify me"
+msgstr ""
+
+#: lib/categories.ex:3117
+#, elixir-autogen, elixir-format
+msgid "Only admins can create groups"
+msgstr ""
+
+#: lib/runtime_config.ex:197
+#, elixir-autogen, elixir-format
+msgid "Open network"
+msgstr ""
+
+#: lib/web/components/category_actions/join_button_live.sface:93
+#: lib/web/components/category_actions/join_button_live.sface:192
+#: lib/web/components/category_actions/join_button_live.sface:200
+#, elixir-autogen, elixir-format
+msgid "Pending"
+msgstr ""
+
+#: lib/runtime_config.ex:183
+#, elixir-autogen, elixir-format
+msgid "People who have not joined can post too, as far as the group's reach allows."
+msgstr ""
+
+#: lib/web/components/category_header_aside/category_header_aside_live.sface:88
+#, elixir-autogen, elixir-format
+msgid "Pinned by admins"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:763
+#, elixir-autogen, elixir-format
+msgid "Please choose an option for each of the group's settings."
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:925
+#, elixir-autogen, elixir-format
+msgid "Please log in..."
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:315
+#, elixir-autogen, elixir-format
+msgid "Private"
+msgstr ""
+
+#: lib/runtime_config.ex:261
+#, elixir-autogen, elixir-format
+msgid "Private club"
+msgstr ""
+
+#: lib/runtime_config.ex:240
+#, elixir-autogen, elixir-format
+msgid "Public and federated channel where only moderators post, and anyone anywhere can follow and interact."
+msgstr ""
+
+#: lib/runtime_config.ex:199
+#, elixir-autogen, elixir-format
+msgid "Public and federated: anyone anywhere can find, join, and participate."
+msgstr ""
+
+#: lib/runtime_config.ex:226
+#, elixir-autogen, elixir-format
+msgid "Public local community"
+msgstr ""
+
+#: lib/runtime_config.ex:214
+#, elixir-autogen, elixir-format
+msgid "Public on this instance, not federated. Only users of this instance can join and participate."
+msgstr ""
+
+#: lib/runtime_config.ex:173
+#, elixir-autogen, elixir-format
+msgid "Reachable from other fediverse servers."
+msgstr ""
+
+#: lib/web/components/category_actions/join_button_live.sface:19
+#: lib/web/components/category_actions/join_button_live.sface:65
+#: lib/web/components/category_actions/join_button_live.sface:71
+#: lib/web/components/category_actions/join_button_live.sface:180
+#: lib/web/components/category_header_aside/category_header_aside_live.sface:146
+#, elixir-autogen, elixir-format
+msgid "Request to join"
+msgstr ""
+
+#: lib/runtime_config.ex:177
+#, elixir-autogen, elixir-format
+msgid "Require approval to join"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:1122
+#, elixir-autogen, elixir-format
+msgid "Restored"
+msgstr ""
+
+#: lib/web/components/settings/settings_live.sface:33
+#, elixir-autogen, elixir-format
+msgid "Save"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:1227
+#, elixir-autogen, elixir-format
+msgid "Saved"
+msgstr ""
+
+#: lib/web/components/category_actions/group_topics_picker_live.sface:101
+#, elixir-autogen, elixir-format
+msgid "Saving…"
+msgstr ""
+
+#: lib/web/components/category_actions/group_topics_picker_live.sface:18
+#, elixir-autogen, elixir-format
+msgid "Select all"
+msgstr ""
+
+#: lib/web/components/category_actions/group_topics_picker_live.sface:19
+#, elixir-autogen, elixir-format
+msgid "Select none"
+msgstr ""
+
+#: lib/web/components/preview/category_live.sface:49
+#, elixir-autogen, elixir-format
+msgid "Sensitive content"
+msgstr ""
+
+#: lib/web/components/category_header_aside/category_header_aside_live.sface:56
+#, elixir-autogen, elixir-format
+msgid "Settings"
+msgstr ""
+
+#: lib/web/components/category_actions/group_topics_picker_live.sface:97
+#, elixir-autogen, elixir-format
+msgid "Skip"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:1231
+#, elixir-autogen, elixir-format
+msgid "Sorry, you cannot change this"
+msgstr ""
+
+#: lib/web/components/settings/settings_live.sface:87
+#, elixir-autogen, elixir-format
+msgid "Sorry, you cannot edit this topic."
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:1126
+#, elixir-autogen, elixir-format
+msgid "Sorry, you cannot restore this group."
+msgstr ""
+
+#: lib/web/components/category_actions/leave_group_confirm_live.sface:24
+#, elixir-autogen, elixir-format
+msgid "Stay"
+msgstr ""
+
+#: lib/web/components/category_actions/group_topics_picker_live.ex:58
+#, elixir-autogen, elixir-format
+msgid "Stop notifications for some of its topics too?"
+msgstr ""
+
+#: lib/web/components/category_actions/group_topics_picker_live.ex:65
+#, elixir-autogen, elixir-format
+msgid "Stop notifying me"
+msgstr ""
+
+#: lib/web/components/widgets/subtopics/widget_subtopics_live.sface:1
+#, elixir-autogen, elixir-format
+msgid "Sub topics"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:913
+#, elixir-autogen, elixir-format
+msgid "That icon is not available"
+msgstr ""
+
+#: lib/web/components/settings/settings_live.sface:45
+#, elixir-autogen, elixir-format
+msgid "The topic will be permanently archived, so that new things can no longer be published in it. People who already follow this topic will still be able to access it."
+msgstr ""
+
+#: lib/web/components/category_actions/leave_group_confirm_live.sface:16
+#, elixir-autogen, elixir-format
+msgid "This group is invite-only, so you won't be able to rejoin unless a moderator adds you back."
+msgstr ""
+
+#: lib/web/components/category_header_aside/category_header_aside_live.sface:85
+#, elixir-autogen, elixir-format
+msgid "This group is pinned to everyone's sidebar by the admins"
+msgstr ""
+
+#: lib/web/components/category_actions/leave_group_confirm_live.sface:13
+#, elixir-autogen, elixir-format
+msgid "This group reviews new members, so rejoining will need a moderator's approval."
+msgstr ""
+
+#: lib/web/components/nav/categories_sidebar_live.sface:1
+#, elixir-autogen, elixir-format
+msgid "Topic navigation"
+msgstr ""
+
+#: lib/web/components/nav/categories_nav_live.sface:5
+#, elixir-autogen, elixir-format
+msgid "Topics"
+msgstr ""
+
+#: lib/web/components/settings/settings_live.sface:14
+#, elixir-autogen, elixir-format
+msgid "Type here"
+msgstr ""
+
+#: lib/web/components/create_old/new_category_live.sface:44
+#, elixir-autogen, elixir-format
+msgid "Type the category name..."
+msgstr ""
+
+#: lib/web/components/category_actions/group_topics_picker_live.ex:64
+#, elixir-autogen, elixir-format
+msgid "Unfollow"
+msgstr ""
+
+#: lib/web/components/category_actions/join_button_live.sface:141
+#: lib/web/components/category_actions/join_button_live.sface:152
+#, elixir-autogen, elixir-format
+msgid "Unfollow group"
+msgstr ""
+
+#: lib/web/components/category_actions/group_topics_picker_live.ex:57
+#, elixir-autogen, elixir-format
+msgid "Unfollow some of its topics too?"
+msgstr ""
+
+#: lib/web/components/preview/category_live.ex:39
+#, elixir-autogen, elixir-format
+msgid "Unnamed category"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:308
+#: lib/web/classify_live_handler.ex:308
+#: lib/web/components/category_actions/group_topics_picker_live.ex:67
+#: lib/web/components/hero/category_hero_live.sface:93
+#: lib/web/components/hero/category_hero_live.sface:93
+#: lib/web/components/nav/topics_nav/topics_nav_live.sface:25
+#: lib/web/components/nav/topics_nav/topics_nav_live.sface:25
+#: lib/web/components/taxonomy/subcategory_badges_live.sface:7
+#: lib/web/components/taxonomy/subcategory_badges_live.sface:7
+#: lib/web/components/widgets/subtopics/widget_subtopics_live.sface:22
+#: lib/web/components/widgets/subtopics/widget_subtopics_live.sface:22
+#, elixir-autogen, elixir-format
+msgid "Untitled topic"
+msgstr ""
+
+#: lib/runtime_config.ex:263
+#, elixir-autogen, elixir-format
+msgid "Users of this instance can find the group and request to join, but content is for group members-only."
+msgstr ""
+
+#: lib/web/components/category_header_aside/category_header_aside_live.sface:39
+#, elixir-autogen, elixir-format
+msgid "View group info"
+msgstr ""
+
+#: lib/runtime_config.ex:228
+#, elixir-autogen, elixir-format
+msgid "Visible to everyone. Users of this instance are free to join and participate."
+msgstr ""
+
+#: lib/web/components/category_header_aside/category_header_aside_live.sface:76
+#, elixir-autogen, elixir-format
+msgid "Visit the original url"
+msgstr ""
+
+#: lib/web/components/appearance/appearance_live.sface:17
+#, elixir-autogen, elixir-format
+msgid "With none picked, it takes its parent's colour, or one of its own."
+msgstr ""
+
+#: lib/web/components/category_actions/withdraw_join_request_live.sface:24
+#, elixir-autogen, elixir-format
+msgid "Withdraw request"
+msgstr ""
+
+#: lib/web/components/category_actions/withdraw_join_request_live.sface:22
+#, elixir-autogen, elixir-format
+msgid "Withdrawing…"
+msgstr ""
+
+#: lib/web/components/composer/compose_in_category_live.sface:10
+#, elixir-autogen, elixir-format
+msgid "Write in group"
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:1041
+#, elixir-autogen, elixir-format
+msgid "You don't have permission to change this group's boundaries."
+msgstr ""
+
+#: lib/web/classify_live_handler.ex:755
+#, elixir-autogen, elixir-format
+msgid "You don't have permission to create a topic in this group."
+msgstr ""
+
+#: lib/web/components/category_actions/leave_group_confirm_live.sface:3
+#, elixir-autogen, elixir-format
+msgid "You will stop being a member of %{group} and it will be removed from your sidebar. You keep following its posts until you unfollow."
+msgstr ""
+
+#: lib/web/components/category_actions/withdraw_join_request_live.sface:3
+#, elixir-autogen, elixir-format
+msgid "Your request to join %{group} is waiting for moderator approval. Withdrawing will remove your request."
+msgstr ""
+
+#: extensions/bonfire_classify/lib/categories.ex:1
+#, elixir-autogen, elixir-format
+msgid "category"
+msgstr ""
+
+#: lib/web/components/category_actions/join_button_live.sface:163
+#: lib/web/components/category_actions/join_button_live.sface:170
+#: lib/web/components/category_actions/join_button_live.sface:206
+#, elixir-autogen, elixir-format
+msgid "loading..."
+msgstr ""
+
+#: lib/components/widgets/group/widget_group_live.ex:70
+#: lib/web/components/category_actions/category_actions_live.sface:26
+#: lib/web/components/category_actions/join_button_live.sface:16
+#: lib/web/components/category_actions/join_button_live.sface:66
+#: lib/web/components/category_actions/join_button_live.sface:70
+#: lib/web/components/category_header_aside/category_header_aside_live.sface:145
+#, elixir-autogen, elixir-format
+msgctxt "verb: action"
+msgid "Join"
+msgstr ""
+
+#: lib/web/components/category_actions/category_actions_live.sface:27
+#: lib/web/components/category_actions/join_button_live.sface:121
+#, elixir-autogen, elixir-format
+msgctxt "verb: action"
+msgid "Leave"
+msgstr ""
