@@ -76,7 +76,7 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
         refute activity_exists?(request.id),
                "a withdrawn request's notification must not stay for a moderator to act on"
 
-        assert {:error, _} = Follows.accept(request.id, current_user: moderator)
+        assert {:error, _} = Requests.accept(request.id, current_user: moderator)
 
         refute Categories.member?(requester, group),
                "accepting a withdrawn request must not make a member"
@@ -147,7 +147,7 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
         request = join_request!(requester, group)
         before = notification_ids(requester)
 
-        assert {:ok, _} = Follows.ignore(request.id, current_user: moderator)
+        assert {:ok, _} = Requests.ignore(request.id, current_user: moderator)
 
         assert notification_ids(requester) == before,
                "a decline must be silent for the requester"
@@ -160,7 +160,7 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
            %{moderator: moderator, requester: requester, group: group} do
         {:ok, _} = Categories.join_and_follow_group(requester, group)
         declined = join_request!(requester, group)
-        {:ok, _} = Follows.ignore(declined.id, current_user: moderator)
+        {:ok, _} = Requests.ignore(declined.id, current_user: moderator)
 
         assert {:ok, %{requested: true}} = Categories.join_and_follow_group(requester, group)
 
@@ -174,7 +174,7 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
         assert new.id in notification_ids(moderator),
                "the new request must reach the moderators' notifications"
 
-        assert {:ok, _} = Follows.accept(new.id, current_user: moderator)
+        assert {:ok, _} = Requests.accept(new.id, current_user: moderator)
         assert Categories.member?(requester, group)
         assert Follows.following?(requester, group)
       end
@@ -186,10 +186,10 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
       } do
         {:ok, _} = Categories.join_group(requester, group)
         declined = join_request!(requester, group)
-        {:ok, _} = Follows.ignore(declined.id, current_user: moderator)
+        {:ok, _} = Requests.ignore(declined.id, current_user: moderator)
         {:ok, _} = Categories.join_group(requester, group)
 
-        assert {:error, _} = Follows.accept(declined.id, current_user: moderator)
+        assert {:error, _} = Requests.accept(declined.id, current_user: moderator)
 
         refute Categories.member?(requester, group)
         assert pending?(requester, group), "the new request is still waiting for its own decision"
@@ -225,11 +225,11 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
         test "a #{actor} cannot decline a join request",
              %{requester: requester, group: group} =
                ctx do
-          assert {:error, _} = Follows.ignore(ctx.request.id, current_user: ctx[unquote(actor)])
+          assert {:error, _} = Requests.ignore(ctx.request.id, current_user: ctx[unquote(actor)])
 
           assert pending?(requester, group), "a refused decline must leave the request pending"
 
-          assert {:ok, _} = Follows.ignore(ctx.request.id, current_user: ctx.moderator),
+          assert {:ok, _} = Requests.ignore(ctx.request.id, current_user: ctx.moderator),
                  "control: a moderator can decline it"
 
           refute pending?(requester, group)
@@ -238,7 +238,7 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
         test "a #{actor} cannot accept a join request",
              %{requester: requester, group: group} =
                ctx do
-          assert {:error, _} = Follows.accept(ctx.request.id, current_user: ctx[unquote(actor)])
+          assert {:error, _} = Requests.accept(ctx.request.id, current_user: ctx[unquote(actor)])
 
           refute Categories.member?(requester, group)
           assert pending?(requester, group), "a refused accept must not consume the request"

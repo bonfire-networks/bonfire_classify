@@ -23,6 +23,18 @@ defmodule Bonfire.Classify.RuntimeConfig do
     config :bonfire_classify, Bonfire.Classify.Categories,
       remote_members_sync_max: remote_members_sync_max
 
+    # a request to join a group is decided by a moderator (see `Bonfire.Social.Requests.accept/2` for the keys)
+    config :bonfire_social, Bonfire.Social.Requests,
+      deciders: [
+        groups: [
+          types: [:join],
+          module: Bonfire.Classify.Categories,
+          accept: :accept_join_request,
+          decline: :ignore_join_request,
+          decider_first: true
+        ]
+      ]
+
     # Register the group_members circle stereotype used for group membership tracking
     config :bonfire_boundaries,
       circles: [

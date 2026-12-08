@@ -432,7 +432,7 @@ defmodule Bonfire.Classify.Categories do
 
   def create(creator, %{facet: facet} = params, is_local?)
       when not is_nil(facet) do
-    with attrs <- attrs_prepare(creator, params, is_local?) |> info("attrs prepared") do
+    with %{} = attrs <- attrs_prepare(creator, params, is_local?) |> info("attrs prepared") do
       do_create(creator, attrs, is_local?)
     end
   end
@@ -844,25 +844,31 @@ defmodule Bonfire.Classify.Categories do
 
   defp attrs_prepare(creator, %{without_character: without_character} = attrs, _is_local?)
        when without_character in [true, "true"] do
-    attrs_prepare_tree(creator, attrs)
-    |> Map.put_new_lazy(:id, &Needle.UID.generate/0)
-    |> Map.put(:profile, Map.merge(attrs, Map.get(attrs, :profile, %{})))
+    with %{} = attrs_with_tree <- attrs_prepare_tree(creator, attrs) do
+      attrs_with_tree
+      |> Map.put_new_lazy(:id, &Needle.UID.generate/0)
+      |> Map.put(:profile, Map.merge(attrs, Map.get(attrs, :profile, %{})))
+    end
   end
 
   defp attrs_prepare(creator, attrs, is_local?) do
     debug(attrs)
 
-    attrs =
-      attrs
-      |> Map.put_new_lazy(:id, &Needle.UID.generate/0)
-      |> Map.put(:profile, Map.merge(attrs, Map.get(attrs, :profile, %{})))
-      |> Map.put(:character, Map.merge(attrs, Map.get(attrs, :character, %{})))
-      |> attrs_prepare_tree(creator, ...)
-
-    if(is_local?) do
-      attrs_with_username(attrs)
-    else
-      attrs
+    with %{} = attrs <-
+           attrs
+           |> Map.put_new_lazy(:id, &Needle.UID.generate/0)
+           |> Map.put(:profile, Map.merge(attrs, Map.get(attrs, :profile, %{})))
+           # the character has an `extra_info` mixin of its own with the category's id, so the category's `extra_info` is not copied to it: both would insert a row with the same key
+           |> Map.put(
+             :character,
+             Map.merge(Map.drop(attrs, [:extra_info]), Map.get(attrs, :character, %{}))
+           )
+           |> attrs_prepare_tree(creator, ...) do
+      if(is_local?) do
+        attrs_with_username(attrs)
+      else
+        attrs
+      end
     end
   end
 
@@ -870,35 +876,48 @@ defmodule Bonfire.Classify.Categories do
         creator,
         %{parent_category: %Needle.Pointer{id: id} = parent_category} = attrs
       ) do
-    with {:ok, loaded_parent} <- get(id, preload: :tree, current_user: creator, verbs: [:create]) do
+    with {:ok, loaded_parent} <- get_parent_to_create_under(creator, id) do
       put_attrs_with_parent_category(
         attrs,
         Map.merge(parent_category, loaded_parent)
       )
-    else
-      e ->
-        error(e)
-        put_attrs_with_parent_category(attrs, nil)
     end
+
+    # was: a parent that could not be read with `:create` was dropped (logged) and the category filed with no parent, which lost the parent silently
+    # with {:ok, loaded_parent} <- get(id, preload: :tree, current_user: creator, verbs: [:create]) do
+    #   ...
+    # else
+    #   e ->
+    #     error(e)
+    #     put_attrs_with_parent_category(attrs, nil)
+    # end
   end
 
-  def attrs_prepare_tree(_creator, %{parent_category: %{id: _id} = parent_category} = attrs) do
-    put_attrs_with_parent_category(
-      attrs,
-      # `Tree.put_tree/3` needs the parent's tree, which a category from `get/2` doesn't carry
-      repo().maybe_preload(parent_category, :tree)
-    )
+  def attrs_prepare_tree(creator, %{parent_category: %{id: _id} = parent_category} = attrs) do
+    # a loaded parent is held to the same rule as one given by id: the creator may `:create` under it (no creator, as with a mirror, is a system path with no check)
+    with :ok <- check_can_create_under(creator, parent_category) do
+      put_attrs_with_parent_category(
+        attrs,
+        # `Tree.put_tree/3` needs the parent's tree, which a category from `get/2` doesn't carry
+        repo().maybe_preload(parent_category, :tree)
+      )
+    end
   end
 
   def attrs_prepare_tree(creator, %{parent_category: id} = attrs)
       when not is_nil(id) do
-    with {:ok, parent_category} <-
-           get(id, preload: :tree, current_user: creator, verbs: [:create]) do
+    with {:ok, parent_category} <- get_parent_to_create_under(creator, id) do
       put_attrs_with_parent_category(attrs, parent_category)
-    else
-      _ ->
-        put_attrs_with_parent_category(attrs, nil)
     end
+
+    # was: a parent that could not be read with `:create` was dropped silently and the category filed with no parent
+    # with {:ok, parent_category} <-
+    #        get(id, preload: :tree, current_user: creator, verbs: [:create]) do
+    #   put_attrs_with_parent_category(attrs, parent_category)
+    # else
+    #   _ ->
+    #     put_attrs_with_parent_category(attrs, nil)
+    # end
   end
 
   def attrs_prepare_tree(creator, %{parent_category_id: id} = attrs)
@@ -908,6 +927,25 @@ defmodule Bonfire.Classify.Categories do
 
   def attrs_prepare_tree(_creator, attrs) do
     put_attrs_with_parent_category(attrs, nil)
+  end
+
+  # The parent is read with `:see` (a parent that can't be seen is `{:error, :not_found}`), then `:create` is checked on it apart (`{:error, :not_permitted}`), so the two refusals are told apart. No creator (a mirror, a seed) is a system path with no boundary check.
+  defp get_parent_to_create_under(nil, id),
+    do: get(id, preload: :tree, skip_boundary_check: true)
+
+  defp get_parent_to_create_under(creator, id) do
+    with {:ok, parent} <- get(id, preload: :tree, current_user: creator, verbs: [:see]),
+         :ok <- check_can_create_under(creator, parent) do
+      {:ok, parent}
+    end
+  end
+
+  defp check_can_create_under(nil, _parent), do: :ok
+
+  defp check_can_create_under(creator, parent) do
+    if Bonfire.Boundaries.can?(creator, :create, parent) == true,
+      do: :ok,
+      else: {:error, :not_permitted}
   end
 
   def put_attrs_with_parent_category(attrs, %{id: _id} = parent_category) do
@@ -2346,7 +2384,7 @@ defmodule Bonfire.Classify.Categories do
   def ignore_join_request(admin, request_or_id, opts \\ []) do
     with requests when not is_nil(requests) <- maybe_module(Bonfire.Social.Requests),
          {:ok, _group} <- join_request_group(admin, request_or_id) do
-      requests.ignore(
+      requests.mark_ignored(
         request_or_id,
         Keyword.merge([current_user: admin, skip_boundary_check: true], opts)
       )

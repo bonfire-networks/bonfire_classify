@@ -58,7 +58,7 @@ defmodule Bonfire.Classify.GroupParticipationTest do
     assert {:ok, request} =
              Bonfire.Social.Requests.get(user, join_verb(), group, skip_boundary_check: true)
 
-    assert {:ok, _} = Bonfire.Social.Requests.ignore(request, current_user: user)
+    assert {:ok, _} = Bonfire.Social.Requests.mark_ignored(request, current_user: user)
 
     refute Bonfire.Social.Requests.requested?(user, join_verb(), group)
     refute Map.get(Categories.member_of_groups?(user, [group.id]), group.id, false)

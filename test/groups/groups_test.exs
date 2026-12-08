@@ -1325,7 +1325,7 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
                "accepted as a member but not made a follower, though pressing Join asked for both"
       end
 
-      # The notification's Accept button (`SubjectMinimalLive`) calls `Follows.accept/2` with this exact shape, for any request it classifies as a follow request, which includes a join request. It has to accept the JOIN, not turn it into a follow alone
+      # `Requests.accept/2` is called with this exact shape for any kind of request, which includes a join request. It has to accept the JOIN, not turn it into a follow alone
       test "a moderator accepting a join request from their notification makes the requester a member and a follower" do
         %{moderator: moderator, requester: requester, group: group, request: request} =
           fixture = join_request_seen_by_a_moderator()
@@ -1333,10 +1333,10 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
         refute fixture.following_before,
                "control: they already followed before the accept, so the follow assertion below would prove nothing"
 
-        result = Bonfire.Social.Graph.Follows.accept(id(request), current_user: moderator)
+        result = Bonfire.Social.Requests.accept(id(request), current_user: moderator)
 
         assert Categories.member?(requester, group),
-               "accepting from the notification did not make them a member. Follows.accept/2 returned: #{inspect(result, limit: 8)}"
+               "accepting the request did not make them a member. Requests.accept/2 returned: #{inspect(result, limit: 8)}"
 
         assert Bonfire.Social.Graph.Follows.following?(requester, group)
       end
