@@ -91,6 +91,38 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
              )
     end
 
+    test "a skip flag in the attrs, which can carry user input, does not skip the check", ctx do
+      assert Bonfire.Boundaries.can?(ctx.other, :create, ctx.parent) != true
+
+      for parent <- [ctx.parent, ctx.parent.id] do
+        assert {:error, :not_permitted} =
+                 Categories.create(ctx.other, %{
+                   name: "refused flagged child",
+                   parent_category: parent,
+                   skip_parent_create_check: true
+                 })
+      end
+
+      refute repo().exists?(
+               from(p in Bonfire.Data.Social.Profile, where: p.name == "refused flagged child")
+             )
+    end
+
+    test "the skip option, from the calling code, files a child under a parent with no check",
+         ctx do
+      assert Bonfire.Boundaries.can?(ctx.other, :create, ctx.parent) != true
+
+      assert {:ok, child} =
+               Categories.create(
+                 ctx.other,
+                 %{name: "opted child", parent_category: ctx.parent},
+                 skip_parent_create_check: true
+               )
+
+      assert {:ok, found} = Categories.one([id: child.id], skip_boundary_check: true)
+      assert e(repo().maybe_preload(found, :tree), :tree, :parent_id, nil) == ctx.parent.id
+    end
+
     test "a loaded parent struct is accepted for someone with :create under it", ctx do
       grant_create!(ctx.parent, ctx.owner, ctx.other)
 
@@ -124,6 +156,19 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
                  name: "orphan child",
                  parent_category: Needle.UID.generate()
                })
+    end
+
+    # a form with its parent field left empty sends "", which means top-level, not a parent to look up
+    test "an empty parent, as a form sends it, makes a top-level category", ctx do
+      for empty <- ["", " "] do
+        assert {:ok, category} =
+                 Categories.create(ctx.other, %{
+                   name: "top-level #{inspect(empty)}",
+                   parent_category: empty
+                 })
+
+        assert is_nil(e(repo().maybe_preload(category, :tree), :tree, :parent_id, nil))
+      end
     end
   end
 end

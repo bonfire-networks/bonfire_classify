@@ -418,28 +418,35 @@ defmodule Bonfire.Classify.Categories do
   @doc """
   Create a brand-new category object, with info stored in profile and character mixins
   """
-  def create(creator, attrs, is_local? \\ true)
+  def create(creator, attrs, is_local_or_opts \\ true)
 
-  def create(creator, %{category: %{} = attrs} = params, is_local?) do
+  def create(creator, %{category: %{} = attrs} = params, is_local_or_opts) do
     create(
       creator,
       params
       |> Map.merge(attrs)
       |> Map.delete(:category),
-      is_local?
+      is_local_or_opts
     )
   end
 
-  def create(creator, %{facet: facet} = params, is_local?)
+  def create(creator, %{facet: facet} = params, is_local_or_opts)
       when not is_nil(facet) do
-    with %{} = attrs <- attrs_prepare(creator, params, is_local?) |> info("attrs prepared") do
+    # the third argument is `is_local?`, or options (`:is_local?`, default true; `:skip_parent_create_check`, for a parent the calling code supplies itself, so the creator needs no `:create` on it). Options come only from the caller, never from the attrs, which can carry user input
+    opts = create_opts(is_local_or_opts)
+    is_local? = Keyword.get(opts, :is_local?, true)
+
+    with %{} = attrs <- attrs_prepare(creator, params, is_local?, opts) |> info("attrs prepared") do
       do_create(creator, attrs, is_local?)
     end
   end
 
-  def create(creator, params, is_local?) do
-    create(creator, Enum.into(params, %{facet: @facet_name}), is_local?)
+  def create(creator, params, is_local_or_opts) do
+    create(creator, Enum.into(params, %{facet: @facet_name}), is_local_or_opts)
   end
+
+  defp create_opts(opts) when is_list(opts), do: opts
+  defp create_opts(is_local?), do: [is_local?: is_local?]
 
   def create_remote(attrs, opts \\ []) do
     # everything routed here federated as a Group (see `federation_module/0`), including actors an admin configured to be rewritten to one, so record it as such: the type drives which boundaries get set up
@@ -842,16 +849,16 @@ defmodule Bonfire.Classify.Categories do
 
   # defp attrs_prepare(creator, attrs, is_local?)
 
-  defp attrs_prepare(creator, %{without_character: without_character} = attrs, _is_local?)
+  defp attrs_prepare(creator, %{without_character: without_character} = attrs, _is_local?, opts)
        when without_character in [true, "true"] do
-    with %{} = attrs_with_tree <- attrs_prepare_tree(creator, attrs) do
+    with %{} = attrs_with_tree <- attrs_prepare_tree(creator, attrs, opts) do
       attrs_with_tree
       |> Map.put_new_lazy(:id, &Needle.UID.generate/0)
       |> Map.put(:profile, Map.merge(attrs, Map.get(attrs, :profile, %{})))
     end
   end
 
-  defp attrs_prepare(creator, attrs, is_local?) do
+  defp attrs_prepare(creator, attrs, is_local?, opts) do
     debug(attrs)
 
     with %{} = attrs <-
@@ -863,7 +870,7 @@ defmodule Bonfire.Classify.Categories do
              :character,
              Map.merge(Map.drop(attrs, [:extra_info]), Map.get(attrs, :character, %{}))
            )
-           |> attrs_prepare_tree(creator, ...) do
+           |> then(&attrs_prepare_tree(creator, &1, opts)) do
       if(is_local?) do
         attrs_with_username(attrs)
       else
@@ -872,10 +879,16 @@ defmodule Bonfire.Classify.Categories do
     end
   end
 
-  def attrs_prepare_tree(
-        creator,
-        %{parent_category: %Needle.Pointer{id: id} = parent_category} = attrs
-      ) do
+  # a parent the calling code supplies itself (eg. a system-made label), not one the creator chose, so the creator needs no `:create` on it: handled as with no creator, which is a system path with no check. Only an option can say so, never the attrs, which can carry user input
+  def attrs_prepare_tree(creator, attrs, opts \\ []) do
+    creator = if opts[:skip_parent_create_check], do: nil, else: creator
+    do_attrs_prepare_tree(creator, attrs)
+  end
+
+  defp do_attrs_prepare_tree(
+         creator,
+         %{parent_category: %Needle.Pointer{id: id} = parent_category} = attrs
+       ) do
     with {:ok, loaded_parent} <- get_parent_to_create_under(creator, id) do
       put_attrs_with_parent_category(
         attrs,
@@ -893,7 +906,7 @@ defmodule Bonfire.Classify.Categories do
     # end
   end
 
-  def attrs_prepare_tree(creator, %{parent_category: %{id: _id} = parent_category} = attrs) do
+  defp do_attrs_prepare_tree(creator, %{parent_category: %{id: _id} = parent_category} = attrs) do
     # a loaded parent is held to the same rule as one given by id: the creator may `:create` under it (no creator, as with a mirror, is a system path with no check)
     with :ok <- check_can_create_under(creator, parent_category) do
       put_attrs_with_parent_category(
@@ -904,10 +917,15 @@ defmodule Bonfire.Classify.Categories do
     end
   end
 
-  def attrs_prepare_tree(creator, %{parent_category: id} = attrs)
-      when not is_nil(id) do
-    with {:ok, parent_category} <- get_parent_to_create_under(creator, id) do
-      put_attrs_with_parent_category(attrs, parent_category)
+  defp do_attrs_prepare_tree(creator, %{parent_category: id} = attrs)
+       when not is_nil(id) do
+    if is_binary(id) and String.trim(id) == "" do
+      # a form with its parent field left empty sends "", which means top-level, not a parent to look up
+      do_attrs_prepare_tree(creator, Map.drop(attrs, [:parent_category, :parent_category_id]))
+    else
+      with {:ok, parent_category} <- get_parent_to_create_under(creator, id) do
+        put_attrs_with_parent_category(attrs, parent_category)
+      end
     end
 
     # was: a parent that could not be read with `:create` was dropped silently and the category filed with no parent
@@ -920,12 +938,12 @@ defmodule Bonfire.Classify.Categories do
     # end
   end
 
-  def attrs_prepare_tree(creator, %{parent_category_id: id} = attrs)
-      when not is_nil(id) do
-    attrs_prepare_tree(creator, Map.put(attrs, :parent_category, id))
+  defp do_attrs_prepare_tree(creator, %{parent_category_id: id} = attrs)
+       when not is_nil(id) do
+    do_attrs_prepare_tree(creator, Map.put(attrs, :parent_category, id))
   end
 
-  def attrs_prepare_tree(_creator, attrs) do
+  defp do_attrs_prepare_tree(_creator, attrs) do
     put_attrs_with_parent_category(attrs, nil)
   end
 
@@ -4382,7 +4400,7 @@ defmodule Bonfire.Classify.Categories do
       else: maybe_create_local_topic(item, creator)
   end
 
-  # as a topic or a label (by its scheme), with the caller's suffix on its username, through `get_or_create_topic/2` (so found again by that username, the instance moderators administering it, a local poster its creator)
+  # as a topic or a label (by its scheme), with the caller's suffix on its username, through `get_or_create_topic/3` (so found again by that username, the instance moderators administering it, a local poster its creator)
   defp maybe_create_named_category(%{"name" => name} = item, creator, opts)
        when is_binary(name) do
     name = String.trim(name)
@@ -4397,10 +4415,15 @@ defmodule Bonfire.Classify.Categories do
              }
              |> Enums.maybe_put(:type, if(label?, do: :label))
              |> Enums.maybe_put(:parent_category, if(label?, do: opts[:label_parent])),
-             creator
+             creator,
+             skip_parent_create_check: label? and opts[:skip_parent_create_check] == true
            ) do
-        {:ok, category} -> category
-        _ -> nil
+        {:ok, category} ->
+          category
+
+        other ->
+          error(other, "Could not make the category #{name}")
+          nil
       end
     end
   end
@@ -4510,16 +4533,18 @@ defmodule Bonfire.Classify.Categories do
 
   `attrs[:parent_category]` may be a function, called only if the topic is made, so a parent that is itself made on demand is made only then.
 
+  `opts` go to `create/3`: `skip_parent_create_check: true` is for a parent the calling code supplies itself, which the creator needs no `:create` on.
+
   A topic reserved with `reserve_topics/2` is brought back rather than made, with its parent if that was reserved too, and keeps the creator it had (none).
   """
-  def get_or_create_topic(%{username: username} = attrs, creator \\ nil)
+  def get_or_create_topic(%{username: username} = attrs, creator \\ nil, opts \\ [])
       when is_binary(username) do
     # a topic, or a label when `attrs[:type]` says so
     type = attrs[:type] || :topic
 
     with nil <- existing_local_topic(username, type),
          {:error, _} <- revive_reserved_topic(username, type) do
-      create_topic(attrs, creator)
+      create_topic(attrs, creator, opts)
     else
       %Category{} = topic ->
         {:ok, topic}
@@ -4602,7 +4627,7 @@ defmodule Bonfire.Classify.Categories do
   end
 
   # a local creator is its creator; with a remote one (or none) it has none. A `parent_category` given as a function is called only now
-  defp create_topic(attrs, creator) do
+  defp create_topic(attrs, creator, opts \\ []) do
     creator =
       if creator && ap_local?(creator), do: creator
 
@@ -4616,7 +4641,7 @@ defmodule Bonfire.Classify.Categories do
       end
 
     # with {:ok, %Category{} = topic} <- create(creator, Map.put(attrs, :type, :topic)) do
-    with {:ok, %Category{} = topic} <- create(creator, Map.put_new(attrs, :type, :topic)) do
+    with {:ok, %Category{} = topic} <- create(creator, Map.put_new(attrs, :type, :topic), opts) do
       grant_instance_mods_administer(topic, creator)
       {:ok, topic}
     end
