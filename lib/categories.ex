@@ -3151,7 +3151,7 @@ defmodule Bonfire.Classify.Categories do
   def can_create_group?(current_user) do
     # TODO: use instance boundaries instead of settings?
     if Config.get([Bonfire.UI.Groups, :create_groups], :everyone) == :admins and
-         !Bonfire.Boundaries.can?(current_user, :configure, :instance) do
+         !Bonfire.Common.Settings.can_configure_instance?(current_user) do
       {:error, l("Only admins can create groups")}
     else
       :ok
