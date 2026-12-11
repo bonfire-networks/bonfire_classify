@@ -10,6 +10,7 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
     use Bonfire.Classify.DataCase, async: false
     use Bonfire.Common.Utils
 
+    alias Bonfire.Boundaries.Presets
     alias Bonfire.Classify.Simulate
     alias Bonfire.Me.Fake
 
@@ -55,6 +56,30 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
 
       assert Bonfire.Boundaries.can?(joiner, :request, group) == true,
              "the point of `on_request` is that asking is allowed, which is a different verb from joining"
+    end
+
+    test "a group for local people lets locals join, and people on other instances neither join nor ask" do
+      creator = Fake.fake_user!()
+      local = Fake.fake_user!()
+
+      group = group_with(creator, "local:members")
+
+      assert Presets.membership_slug(group) == "local:members",
+             "control: the group reads back as the membership it was made with"
+
+      assert Bonfire.Boundaries.can?(local, :join, group) == true,
+             "control: a local person joins directly"
+
+      Process.put(:federating, true)
+      Tesla.Mock.mock(fn env -> ActivityPub.Test.HttpRequestMock.request(env) end)
+      {:ok, remote} = Bonfire.Federate.ActivityPub.Simulate.fake_remote_user()
+
+      refute Bonfire.Social.is_local?(remote), "control: a person on another instance"
+
+      refute Bonfire.Boundaries.can?(remote, :join, group) == true
+
+      refute Bonfire.Boundaries.can?(remote, :request, group) == true,
+             "local:members means locals only, so a person elsewhere may not ask either"
     end
 
     test "an invite-only group grants neither" do

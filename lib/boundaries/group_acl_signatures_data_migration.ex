@@ -47,8 +47,9 @@ defmodule Bonfire.Classify.Boundaries.GroupAclSignaturesDataMigration do
 
   # What each membership slug must now carry, beyond what it already did.
   @membership_additions %{
-    "open" => [:everyone_may_join, :everyone_may_request],
-    "local:members" => [:everyone_may_request]
+    "open" => [:everyone_may_join, :everyone_may_request]
+    # `local:members` no longer grants `:everyone_may_request`, so people on other instances can't ask to join; `LocalMembersLocalsOnlyDataMigration` takes it off the groups this used to give it to, and adding it here would put it back if this ran again
+    # "local:members" => [:everyone_may_request]
   }
 
   # What each membership slug must STOP carrying.

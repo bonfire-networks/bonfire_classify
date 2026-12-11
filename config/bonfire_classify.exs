@@ -18,3 +18,8 @@ config :bonfire_social, Bonfire.Social.FeedFilters,
     # was `{Ecto.Enum, values: [:all, :joined]}`, which took no origin
     in_groups: Bonfire.Social.FeedFilters.AtomOrStringList
   ]
+
+# how a group's boundary is named (`Bonfire.Boundaries.Presets.object_type_config/1`): by its `presets`, matched on the dimensions of its ACLs
+config :bonfire_boundaries, :object_types, [
+  {Bonfire.Classify.Category, [presets: {:bonfire_classify, :group_presets}]}
+]
