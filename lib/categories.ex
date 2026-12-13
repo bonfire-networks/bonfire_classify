@@ -5,6 +5,16 @@ defmodule Bonfire.Classify.Categories do
   use Bonfire.Common.Repo
   use Bonfire.Boundaries.Queries
 
+  # read with `Config.get/2` (see `can_create_group?/1`), which declares nothing, so declared here
+  Settings.declare_key([Bonfire.UI.Groups, :create_groups],
+    name: l("Who can create groups"),
+    description: l("Control who is allowed to create new groups on this instance"),
+    scopes: [:instance],
+    type: {:enum, [:everyone, :admins]},
+    labels: %{everyone: l("Everyone"), admins: l("Admins only")},
+    default: :everyone
+  )
+
   alias Bonfire.Classify
   alias Bonfire.Classify.Category
   alias Bonfire.Classify.Tree
