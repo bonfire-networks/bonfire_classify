@@ -5,8 +5,17 @@ defmodule Bonfire.Classify.Categories do
   use Bonfire.Common.Repo
   use Bonfire.Boundaries.Queries
 
+  # this feature's page in the settings: each feature has its own, declared by the extension that owns it; here rather than in `bonfire_ui_groups`, as this extension has a setting on it and can run without that one
+  Settings.declare_settings_category(:groups,
+    name: l("Groups"),
+    parent: :features,
+    order: 1
+  )
+
   # read with `Config.get/2` (see `can_create_group?/1`), which declares nothing, so declared here
   Settings.declare_key([Bonfire.UI.Groups, :create_groups],
+    category: :groups,
+    order: 3,
     name: l("Who can create groups"),
     description: l("Control who is allowed to create new groups on this instance"),
     scopes: [:instance],

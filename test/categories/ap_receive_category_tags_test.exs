@@ -1,7 +1,7 @@
 if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
   defmodule Bonfire.Classify.ApReceiveCategoryTagsTest do
     @moduledoc """
-    The `Category` items in the `tag` of an incoming AS2 object (FEP-9b2b), matched to the local categories they point at. See `plans/events-categories.md`.
+    The `Category` items in the `tag` of an incoming AS2 object (FEP-9b2b), matched to the local categories they point at.
     """
     use Bonfire.Classify.DataCase, async: true
     use Bonfire.Common.Utils
