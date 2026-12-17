@@ -2384,7 +2384,10 @@ defmodule Bonfire.Classify.Categories do
     :ok
   end
 
-  defp group_of_members_circle(circle_id) do
+  @doc """
+  The id of the group whose members circle is `circle_id`, or `nil` when it is the members circle of none.
+  """
+  def group_of_members_circle(circle_id) do
     stereotype_id = Bonfire.Boundaries.Circles.get_id!(:group_members)
 
     from(c in Bonfire.Data.Identity.Caretaker,
