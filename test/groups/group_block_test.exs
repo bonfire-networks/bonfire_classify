@@ -16,7 +16,7 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
 
     Severing follows is opt-in (`also_unfollow_and_notify`), because doing it unasked tells the other side they were blocked, and unblocking never restores it. The same opt-in emits the `Block`, since both reach past our own instance and both are noticeable.
 
-    Categories are not scaffolded with block boundaries at signup the way users are: they get them the first time somebody blocks them, through `Scaffold.create_missing_block_boundaries/2`.
+    Categories are not scaffolded with block boundaries at signup the way users are: they get them the first time somebody blocks them, through `Scaffold.create_missing_boundaries_by_stereotype/3`.
     """
     use Bonfire.Classify.DataCase, async: true
     use Bonfire.Common.Utils

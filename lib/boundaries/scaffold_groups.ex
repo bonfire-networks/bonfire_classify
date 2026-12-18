@@ -107,7 +107,7 @@ defmodule Bonfire.Boundaries.Scaffold.Groups do
     # created only when the group has none, as `Blocks` does, which saves the scaffold's lookups on every ban after the first
     case find_block_acls(group) do
       [] ->
-        Bonfire.Boundaries.Scaffold.create_missing_block_boundaries(group, [
+        Bonfire.Boundaries.Scaffold.create_missing_boundaries_by_stereotype(group, [
           :ghost_them,
           :silence_them
         ])

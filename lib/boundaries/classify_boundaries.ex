@@ -1022,10 +1022,19 @@ defmodule Bonfire.Classify.Boundaries do
 
     [
       boundary: selected,
-      to_circles: [],
+      to_circles: verb_denials(options),
       verb_grants: [],
       acl_ids: shared_acl_ids(group, moderators_acl) ++ members_acl_ids
     ]
+  end
+
+  # The denials among the post's per-verb `to_circles` entries (`{circle, verbs: [verb: false]}`, eg. from an incoming `interactionPolicy` saying only its author may reply): its author may narrow what the group allows, but not widen it, so its grants are dropped. Entries that aren't per-verb (recipients) are dropped too, since the group decides the audience.
+  defp verb_denials(options) do
+    for {circle, entry_opts} <- List.wrap(options[:to_circles]),
+        Keyword.keyword?(entry_opts),
+        denied = for({verb, false} <- List.wrap(entry_opts[:verbs]), do: {verb, false}),
+        denied != [],
+        do: {circle, verbs: denied}
   end
 
   # what everything published in a group carries, whatever its audience: the moderators' ACL, and the group's own block ACLs, so whoever the group banned (`Categories.ban/4`) is held off it as well as the group
