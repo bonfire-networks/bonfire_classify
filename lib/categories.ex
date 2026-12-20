@@ -3175,6 +3175,22 @@ defmodule Bonfire.Classify.Categories do
     |> Enum.uniq()
   end
 
+  @doc """
+  The outbox feed ids of a group and its direct subtopics, as the group page scopes its feed. Takes the group (with `:character` preloaded, else its id stands in for its outbox) and opts with `current_user`, which decides the subtopics that are listed.
+
+  Limits: one query for the subtopics, and depth 1 only (no topics of topics). When the caller already holds the subtopics (eg. the group page), call `group_feed_ids/2` with them instead, to skip that query.
+  """
+  def group_feed_ids_with_subtopics(group, opts \\ []) do
+    subcategories =
+      list_tree(
+        [:default, parent_category: id(group), tree_max_depth: 1, preload: :character],
+        current_user: current_user(opts)
+      )
+      |> e(:edges, [])
+
+    group_feed_ids(group, subcategories)
+  end
+
   def group_and_child_ids(category, subcategories \\ []) do
     ([id(category)] ++
        Enums.ids(subcategories))
@@ -4298,8 +4314,8 @@ defmodule Bonfire.Classify.Categories do
     end
   end
 
-  defp group_from_ap_object(object, _follower),
-    do: error(object, "no local group to act on")
+  # a refusal a retry won't change either, so cancelled rather than retried
+  defp group_from_ap_object(_object, _follower), do: {:cancel, "no local group to act on"}
 
   defp receive_moderators_change(actor, %{"type" => type} = data) do
     with {:ok, group} <- moderated_group_for_collection(data),
