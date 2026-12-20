@@ -3,7 +3,8 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
     @moduledoc """
     `Bonfire.Common.Repo.Delete.restore_soft_deleted/2` restores whatever `soft_delete/1` deleted, whichever way it was deleted. A category is a Needle pointable, so soft-deleting it through its pointer makes Needle's trigger delete its row: its own fields are lost, while its mixins, which hang off the pointer, survive, and the row is recreated from the fields given. A post is a virtual, whose record is its pointer. And a media keeps a `deleted_at` column of its own. Here because it needs a pointable, which `bonfire_common` has none of.
     """
-    use Bonfire.Classify.DataCase, async: true
+    # not async: a test here asserts on the captured log, and `capture_log` takes every process's logs, so a test running alongside that logs the same warning on another path would fail it
+    use Bonfire.Classify.DataCase, async: false
     use Bonfire.Common.Utils
     use Bonfire.Common.Repo
 
