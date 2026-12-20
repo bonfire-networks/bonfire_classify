@@ -696,10 +696,15 @@ defmodule Bonfire.Classify.GroupPostAudienceTest do
 
       refute Bonfire.Boundaries.can?(outsider, :reply, parent), "a non-member may not"
 
-      # the refusal raises inside the publish epic's linked task, which would take this process down unless trapped
-      Process.flag(:trap_exit, true)
-
-      assert catch_exit(group_reply!(outsider, parent, [])),
+      # the refusal is the publish epic's error, returned with its message
+      assert {:error, "You do not have permission" <> _} =
+               Bonfire.Posts.publish(
+                 current_user: outsider,
+                 post_attrs: %{
+                   post_content: %{html_body: Faker.Lorem.sentence()},
+                   reply_to_id: parent.id
+                 }
+               ),
              "a non-member's reply isn't published"
     end
 
