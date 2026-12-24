@@ -64,7 +64,7 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) and
         |> click_link("[data-role=search_group_hit]", "Technology")
         |> wait_async()
         |> assert_has("[data-id=follow]", text: "Follow")
-        |> assert_has("body", text: "Technology")
+        |> assert_has("[data-id=profile_hero]", text: "Technology")
       end
     end
 
