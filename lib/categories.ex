@@ -1614,7 +1614,8 @@ defmodule Bonfire.Classify.Categories do
           where(query, [category: category], category.id in ^Enum.to_list(ids))
       end
     end)
-    |> proload([:settings, :peered])
+    # the uploaded image too, or each row that shows it queries for it
+    |> proload([:settings, :peered, profile: :icon])
     |> list(Keyword.put(opts, :current_user, current_user))
   end
 
