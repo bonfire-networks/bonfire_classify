@@ -117,6 +117,24 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
              ) == sql.(base)
     end
 
+    # joining the groups' tables into the feed query puts it over Postgres's `join_collapse_limit`: with an origin, it then read every activity and pointer before narrowing to the groups, and the page timed out. Test data is too small to show that in time, so this checks the form of the query
+    for in_groups <- [[:all], [:all, :local], [:all, :remote], [:joined], [:joined, :local]] do
+      test "in_groups: #{inspect(in_groups)} looks up the groups' outboxes apart from the feed query's joins",
+           ctx do
+        require Ecto.Query
+        base = Ecto.Query.from(fp in Bonfire.Data.Social.FeedPublish, as: :main_object)
+
+        query =
+          Bonfire.Classify.FeedFilters.maybe_filter(base, {:in_groups, unquote(in_groups)},
+            current_user: ctx.user
+          )
+
+        {sql, _} = Ecto.Adapters.SQL.to_sql(:all, Bonfire.Common.Repo, query)
+
+        assert sql =~ ~r/"feed_id" = ANY\(ARRAY\(+SELECT/
+      end
+    end
+
     test "My groups with in_groups: [:feed_ids] shows the posts in the given outboxes", ctx do
       outbox_ids = Bonfire.Common.Repo.all(Categories.group_outbox_ids_query({:joined, ctx.user}))
       assert outbox_ids != [], "control: the user's groups have outboxes"
