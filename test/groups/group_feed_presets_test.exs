@@ -372,9 +372,13 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
       assert Enums.filter_empty(filters.feed_ids, nil) == nil
     end
 
-    for base <- [:my_groups, :known_groups] do
+    for {base, slug} <- [
+          my_groups: :saved_from_my_groups,
+          known_groups: :saved_from_known_groups
+        ] do
       test "a feed saved from #{base} loads with #{base}'s feed name and in_groups", ctx do
         base = unquote(base)
+        slug = unquote(slug)
         {:ok, base_filters} = FeedLoader.prepare_feed_filters(base, current_user: ctx.user)
 
         saved =
@@ -382,7 +386,6 @@ if Bonfire.Common.Extend.extension_enabled?(:bonfire_classify) do
           |> Enums.nested_structs_to_maps()
           |> Map.take(FeedFilters.supported_filters())
 
-        slug = :"saved_from_#{base}"
         user = save_preset(ctx.user, slug, saved)
 
         assert {:ok, filters} = FeedLoader.prepare_feed_filters(slug, current_user: user)
