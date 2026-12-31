@@ -20,7 +20,7 @@
             <span class="col-start-1 row-start-1 sr-only">{l("Loading…")}</span>
           </span>
         </button>
-      {#elseif @membership == "invite_only" and @my_membership != true}
+      {#elseif @membership == "invite_only" and @my_membership not in [true, :invited]}
         <StatefulComponent
           id={ComponentID.new(
             Bonfire.UI.Social.Graph.FollowButtonLive,
@@ -61,12 +61,12 @@
           {!-- {if @membership == "on_request", do: l("Request to join"), else: l("Join")} --}
           {!-- the other label as a sizer, so the width matches the placeholder --}
           <span class="grid text-center">
-            <span class="col-start-1 row-start-1">{if @membership == "on_request",
+            <span class="col-start-1 row-start-1">{if @membership == "on_request" and @my_membership != :invited,
                 do: l("Request to join"),
                 else: lc("verb: action", "Join", [], :bonfire_classify)}</span>
             <span
               class="col-start-1 row-start-1"
-              data-sizer={if @membership == "on_request",
+              data-sizer={if @membership == "on_request" and @my_membership != :invited,
                 do: lc("verb: action", "Join", [], :bonfire_classify),
                 else: l("Request to join")}
               aria-hidden="true"
