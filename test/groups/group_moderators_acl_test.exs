@@ -84,6 +84,24 @@ defmodule Bonfire.Classify.GroupModeratorsAclTest do
       refute mediate?(other, post), "only moderators: the ACL must not open the post to everyone"
     end
 
+    test "a post whose author narrows its audience can still be moderated by its moderators", %{
+      group: group,
+      moderator: moderator,
+      author: author,
+      other: other
+    } do
+      post = Simulate.fake_post_in_group!(author, group, "<p>Hello</p>", boundary: "public")
+      assert Bonfire.Boundaries.can?(other, :read, post), "control: a member can read it"
+
+      assert {:ok, _} =
+               Bonfire.Social.Objects.reset_preset_boundary(author, post, nil,
+                 to_boundaries: "mentions"
+               )
+
+      refute Bonfire.Boundaries.can?(other, :read, post)
+      assert mediate?(moderator, post)
+    end
+
     # how API clients and federated posts arrive, with none of the composer's `to_circles`
     test "the same for a post published with `publish_in` alone", %{
       group: group,
