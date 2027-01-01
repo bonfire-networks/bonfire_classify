@@ -120,9 +120,10 @@ defmodule Bonfire.Classify.LiveHandler do
       member_count: member_count,
       group_member_count:
         if(id(group) == id(category), do: member_count, else: Categories.members_count(group)),
-      # `true`, `:requested` or `false`; `JoinButtonLive` takes it and skips its own lookup
-      my_group_membership:
-        Categories.my_membership_states(current_user, [id(group)]) |> Map.get(id(group), false),
+      # `true`, `:requested`, `:invited` or `false`; `JoinButtonLive` takes it and skips its own lookup
+      my_group_membership: Categories.my_membership_state(current_user, group, membership_slug),
+      # for Invite in the group header's ⋯ menu
+      may_invite_to_group?: Categories.may_invite?(current_user, group),
       topic_gate: topic_gate(category, type, view_mode, current_user, membership_slug)
     ]
   end
@@ -199,7 +200,9 @@ defmodule Bonfire.Classify.LiveHandler do
       requested_id(params),
       group_return_to,
       socket,
-      Keyword.put_new(opts, :settings?, settings_requested?(params, socket))
+      opts
+      |> Keyword.put_new(:settings?, settings_requested?(params, socket))
+      |> Keyword.put_new(:link, params["link"])
     )
   end
 
@@ -229,8 +232,37 @@ defmodule Bonfire.Classify.LiveHandler do
     if is_nil(category) or requested in [id(category), e(category, :character, :username, nil)] do
       {:ok, socket}
     else
-      load_category(requested, e(assigns(socket), :group_return_to, "/groups"), socket)
+      load_category(requested, e(assigns(socket), :group_return_to, "/groups"), socket,
+        link: params["link"]
+      )
     end
+  end
+
+  # Whoever opens the page with a working link to this group (`?link=`, `Bonfire.Invite.Links`) can read it, so only the group itself is loaded as the link's maker would see it. The rest of the page, posts included, goes by their own permissions, and nobody is given any.
+  defp get_visible(id, current_user, opts) do
+    case Categories.get_visible(id, current_user, settings?: opts[:settings?] == true) do
+      {:ok, _category, :full} = readable ->
+        readable
+
+      not_readable ->
+        with link when is_binary(link) <- opts[:link],
+             {:ok, maker, object_id} <-
+               maybe_apply(Bonfire.Invite.Links, :maker_of_working, [link], fallback_return: nil),
+             {:ok, %{id: ^object_id}, :full} = readable <- Categories.get_visible(id, maker) do
+          readable
+        else
+          _ -> not_readable
+        end
+    end
+  end
+
+  defp maybe_assign_invitation(socket, opts, category) do
+    maybe_apply(
+      Bonfire.Invite.Links.LiveHandler,
+      :assign_invitation,
+      [socket, opts[:link], id(category)],
+      fallback_return: assign(socket, :invitation, nil)
+    )
   end
 
   defp requested_id(params) do
@@ -243,11 +275,10 @@ defmodule Bonfire.Classify.LiveHandler do
     end
   end
 
-  defp load_category(id, group_return_to, socket, opts \\ []) do
+  defp load_category(id, group_return_to, socket, opts) do
     current_user = current_user(socket)
 
-    with {:ok, category, view_mode} <-
-           Categories.get_visible(id, current_user, settings?: opts[:settings?] == true) do
+    with {:ok, category, view_mode} <- get_visible(id, current_user, opts) do
       category = Categories.preload_group(category)
 
       redirect_group =
@@ -479,6 +510,7 @@ defmodule Bonfire.Classify.LiveHandler do
                dim_slugs[:membership]
              )
            )
+           |> maybe_assign_invitation(opts, category)
            |> assign_new(:selected_tab, fn -> :discussions end)
            |> assign_new(:tab_id, fn -> nil end)}
       end

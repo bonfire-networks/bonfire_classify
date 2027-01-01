@@ -20,7 +20,7 @@ defmodule Bonfire.Classify.Web.JoinButtonLive do
   prop membership, :string, default: nil
   prop path, :any, default: nil
 
-  # nil = loading, false = not member, :requested = pending, true = member
+  # nil = loading, false = not member, :requested = pending, :invited = not a member but may join without asking (only set by the group's own page, for the `combined` layout), true = member
   prop my_membership, :any, default: nil
 
   # optional follow state for the feed (passed through to embedded FollowButtonLive)

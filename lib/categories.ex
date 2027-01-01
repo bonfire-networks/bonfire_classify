@@ -61,6 +61,10 @@ defmodule Bonfire.Classify.Categories do
       {"Leave", @federation_type},
       # undoing a `Join` of a group is leaving it, claimed by what was joined because events' answers undo a `Join` too
       {"Undo", {"Join", @federation_type}},
+      # an invitation to a group, and the answer to one we sent, claimed by what it invites to because events have both too
+      {"Invite", @federation_type},
+      {"Accept", {"Invite", @federation_type}},
+      {"Reject", {"Invite", @federation_type}},
       # a remote group answering a local person's `Join`, claimed by the answered activity's type the way `Follows` claims `{"Accept", "Follow"}`
       {"Accept", "Join"},
       {"Reject", "Join"},
@@ -1596,6 +1600,21 @@ defmodule Bonfire.Classify.Categories do
     end
   end
 
+  @doc """
+  The subject's standing in one group, for its own page: as `my_membership_states/2`, plus `:invited` for someone who may join a group that is otherwise closed to them, or reviews who joins. Else `false`.
+
+  `membership_slug` is the group's, as only those two kinds are asked about (one more boundary check, for people who aren't members). `group` has `character: [:peered]` preloaded by the caller: whether a group hosted elsewhere lets someone in is up to its origin.
+  """
+  def my_membership_state(subject, group, membership_slug) do
+    state = my_membership_states(subject, [id(group)]) |> Map.get(id(group), false)
+
+    if state != true and not is_nil(subject) and
+         membership_slug in ["invite_only", "on_request"] and local?(group) and
+         Bonfire.Boundaries.can?(subject, :join, group) == true,
+       do: :invited,
+       else: state
+  end
+
   @doc "Lists visible, active groups the user belongs to, independently of following. Membership and optional `:search` filtering happen before pagination. Pass `ids:` (from `joined_group_ids/1`) when the caller already holds the user's group ids, to list those instead of asking the members circles again."
   def list_joined_groups(current_user, opts \\ []) do
     {ids, opts} = Keyword.pop(opts, :ids)
@@ -1860,6 +1879,9 @@ defmodule Bonfire.Classify.Categories do
               skip_boundary_check: true
             )
 
+          # membership allows what an invitation did, which would otherwise let them back in after being removed
+          remove_invitation(current_user, group)
+
           # TODO: a direct join makes no activity, so it does not show in the group's moderation log as an approved one does; publish a `:join` activity to the group's log here too
           maybe_pin_to_sidebar(current_user, group)
           maybe_tell_remote_group(current_user, :join, group, opts)
@@ -1932,6 +1954,180 @@ defmodule Bonfire.Classify.Categories do
          {:ok, followed} <- follow_group(current_user, group, opts) do
       {:ok, Map.merge(followed, joined)}
     end
+  end
+
+  # what an invitation allows on the group, to see what they're invited to and join it. The posts in it have boundaries of their own, so those for members only stay closed until they join
+  @invitation_verbs [:see, :read, :follow, :join]
+
+  @doc """
+  Lets in someone who used an invite link to the group that `inviter` made (`Bonfire.Invite.Links.use_link/2`), whether the group reviews joins or takes only invited people.
+
+  Someone here becomes a member and a follower: `{:ok, %{member: true}}`. Someone on another instance is allowed to join, and does so from their own account: `{:ok, %{invited: true}}`. `already: true` is added when there was nothing to do.
+
+  Refused if the inviter may not `:invite` to the group, if the group (or the instance) has blocked the person, as a silence doesn't deny joining, and for a group hosted elsewhere, which its own instance decides on.
+  """
+  def accept_invite_link(person, group, inviter, _opts \\ [])
+
+  def accept_invite_link(%{} = person, %{} = group, %{} = inviter, _opts) do
+    group = preload_group(group)
+    person = repo().maybe_preload(person, [:settings, character: [:peered]])
+
+    cond do
+      not local?(group) ->
+        {:error, :hosted_elsewhere}
+
+      not may_let_in?(inviter, person, group) ->
+        {:error, :not_permitted}
+
+      member?(person, group) ->
+        {:ok, Map.put(joined(), :already, true)}
+
+      local?(person) ->
+        with {:ok, _} <- grant_invitation(person, group),
+             {:ok, joined} <- join_and_follow_group(person, group) do
+          cancel_join_request(person, group)
+          {:ok, joined}
+        end
+
+      Bonfire.Boundaries.can?(person, :join, group) == true ->
+        {:ok, %{invited: true, already: true}}
+
+      true ->
+        with {:ok, _} <- grant_invitation(person, group), do: {:ok, %{invited: true}}
+    end
+  end
+
+  def accept_invite_link(_person, _group, _inviter, _opts), do: {:error, :not_permitted}
+
+  @doc """
+  Invites someone to the group by name (called by `Bonfire.Invite.Links.Invitations`): they are allowed to join, whether the group reviews joins or takes only invited people, and are told in their notifications. Unlike with a link, which they chose to use, they aren't a member until they join. Inviting them again is the same invitation.
+
+  Refused as `accept_invite_link/4` is, and for someone who is already a member (`{:error, :already_member}`). Someone on another instance is told with an ActivityPub `Invite`, or a direct message with a link if their software doesn't read that (`Bonfire.Invite.Links.Invitations.tell_by/3`, where `with_signup: true` lets them sign up here with it), and joins from their own account. They are refused for a group that doesn't federate (`{:error, :not_federated}`), which they couldn't reach.
+  """
+  def invite(%{} = inviter, %{} = person, %{} = group, opts) do
+    group = preload_group(group)
+    person = repo().maybe_preload(person, [:settings, character: [:peered]])
+
+    cond do
+      not local?(group) ->
+        {:error, :hosted_elsewhere}
+
+      not may_let_in?(inviter, person, group) ->
+        {:error, :not_permitted}
+
+      member?(person, group) ->
+        {:error, :already_member}
+
+      not local?(person) and not reachable_from_elsewhere?(group) ->
+        {:error, :not_federated}
+
+      true ->
+        do_invite(inviter, person, group, opts)
+    end
+  end
+
+  defp do_invite(inviter, person, group, opts) do
+    existing =
+      maybe_apply(Bonfire.Invite.Links.Invitations, :find, [person, group], fallback_return: nil)
+
+    # only a new invitation is sent. Asked before the transaction, as it can make a request
+    tell_by =
+      if is_nil(existing),
+        do:
+          maybe_apply(Bonfire.Invite.Links.Invitations, :tell_by, [person, :group, opts],
+            fallback_return: nil
+          )
+
+    with {:ok, invited} = ok <-
+           repo().transact_with(fn ->
+             with {:ok, _} <- grant_invitation(person, group),
+                  {:ok, invited} <-
+                    if(existing,
+                      do: {:ok, existing},
+                      else:
+                        maybe_apply(Bonfire.Invite.Links.Invitations, :record, [
+                          inviter,
+                          person,
+                          group,
+                          Keyword.put(opts, :tell_by, tell_by)
+                        ])
+                    ) do
+               # the invitation answers their request to join, if they had made one
+               cancel_join_request(person, group)
+               {:ok, invited}
+             end
+           end) do
+      # sent once the invitation is stored
+      if tell_by == :invite,
+        do:
+          maybe_apply(Bonfire.Social, :maybe_federate, [
+            inviter,
+            :invite,
+            invited,
+            nil,
+            [federation_module: __MODULE__, group: group, invitee: person]
+          ])
+
+      ok
+    end
+  end
+
+  # a group that doesn't federate denies everyone on other instances, which no invitation gets around
+  defp reachable_from_elsewhere?(group),
+    do:
+      maybe_apply(Bonfire.Federate.ActivityPub.AdapterUtils, :remotely_reachable?, [group],
+        fallback_return: false
+      ) == true
+
+  @doc "Whether to offer `user` to invite people to `group` (`invite/4`): they hold `:invite` on it, it is hosted here, and bonfire_invite_links is there to do it. `group` has `character: [:peered]` preloaded by the caller."
+  def may_invite?(nil, _group), do: false
+
+  def may_invite?(user, group),
+    do:
+      local?(group) and module_enabled?(Bonfire.Invite.Links.Web.InviteButtonLive, user) and
+        Bonfire.Boundaries.can?(user, :invite, group) == true
+
+  # a silence by the group doesn't deny joining, so blocks are asked about too
+  defp may_let_in?(inviter, person, group),
+    do:
+      Bonfire.Boundaries.can?(inviter, :invite, group) == true and
+        not Bonfire.Boundaries.Blocks.is_blocked?(person, :any, current_user: group)
+
+  @doc "The people invited to the group by name who haven't joined yet, for someone who may invite to it (`may_invite?/2`); an empty list for anyone else. `group` has `character: [:peered]` preloaded by the caller."
+  def list_invited(user, group) do
+    if may_invite?(user, group),
+      do:
+        maybe_apply(Bonfire.Invite.Links.Invitations, :list_people, [group], fallback_return: []),
+      else: []
+  end
+
+  @doc "What the page of an invite link to the group shows (`Bonfire.Invite.Links.invitation/2`): the group with what its name, picture and address need, and whether the person is already a member. Checks no boundary, as whoever holds the link may see what it is for."
+  def invite_link_preview(group, person) do
+    group = preload_group(group, [:profile, :settings])
+
+    %{
+      type: :group,
+      object: group,
+      name: e(group, :profile, :name, nil),
+      already: not is_nil(person) and member?(person, group) == true,
+      remote: reachable_from_elsewhere?(group)
+    }
+  end
+
+  # skipping the check of who may configure the group: whoever may invite to it may let someone in, which `accept_invite_link/4` checks
+  defp grant_invitation(person, group),
+    do:
+      Bonfire.Boundaries.Controlleds.grant_verbs(person, group, @invitation_verbs,
+        skip_boundary_check: true
+      )
+
+  defp remove_invitation(person, group) do
+    # an invitation by name also has a record, which would otherwise count as having invited them again later
+    maybe_apply(Bonfire.Invite.Links.Invitations, :delete, [person, group], fallback_return: nil)
+
+    Bonfire.Boundaries.Controlleds.remove_verbs(person, group, @invitation_verbs,
+      skip_boundary_check: true
+    )
   end
 
   @doc """
@@ -2542,6 +2738,9 @@ defmodule Bonfire.Classify.Categories do
 
         maybe_reject_remote_membership(group, user)
       end
+
+      # whatever part they had: someone invited who never joined has none
+      remove_invitation(user, group)
 
       {:ok, %{member: false, following: false, requested: false}}
     end
@@ -3664,6 +3863,21 @@ defmodule Bonfire.Classify.Categories do
     end
   end
 
+  # an invitation of someone elsewhere: an `Invite` from the inviter to them alone. `target` says who is invited, which Mobilizon requires
+  def ap_publish_activity(subject, :invite, invited, opts) do
+    with {:ok, actor} <- ActivityPub.Actor.get_cached(pointer: subject),
+         {:ok, group_actor} <- ActivityPub.Actor.get_cached(pointer: opts[:group]),
+         {:ok, %{ap_id: invitee_ap_id}} <- ActivityPub.Actor.get_cached(pointer: opts[:invitee]) do
+      ActivityPub.invite(%{
+        actor: actor,
+        object: group_actor,
+        to: [invitee_ap_id],
+        target: invitee_ap_id,
+        pointer: uid(invited)
+      })
+    end
+  end
+
   def ap_publish_activity(subject, verb, object, _opts),
     do: ap_publish_activity(subject, verb, object)
 
@@ -3710,8 +3924,14 @@ defmodule Bonfire.Classify.Categories do
     with {:ok, actor} <- ActivityPub.Actor.get_cached(pointer: subject),
          {:ok, group_actor} <- ActivityPub.Actor.get_cached(pointer: group) do
       case verb do
-        :join -> ActivityPub.join(%{actor: actor, object: group_actor})
-        :leave -> ActivityPub.leave(%{actor: actor, object: group_actor})
+        :join ->
+          case invite_to_accept(subject, group, group_actor) do
+            nil -> ActivityPub.join(%{actor: actor, object: group_actor})
+            invite -> accept_received_invite(subject, actor, group, group_actor, invite)
+          end
+
+        :leave ->
+          ActivityPub.leave(%{actor: actor, object: group_actor})
       end
     end
   end
@@ -3746,6 +3966,39 @@ defmodule Bonfire.Classify.Categories do
     else
       e ->
         error(e, "Subject actor not found")
+    end
+  end
+
+  # the software (nodeinfo name) that expects an `Accept` of its `Invite` rather than a `Join`
+  @accept_invite_software ["mobilizon"]
+
+  # the `Invite` the person was sent to the group, if their invitation still stands and the group's software expects an answer to that
+  defp invite_to_accept(person, group, group_actor) do
+    with %{id: invited_id} <-
+           maybe_apply(Bonfire.Invite.Links.Invitations, :find, [person, group],
+             fallback_return: nil
+           ),
+         %{name: software} when software in @accept_invite_software <-
+           ActivityPub.Instances.software(group_actor.ap_id),
+         {:ok, %{local: false, data: %{"type" => "Invite"}} = invite} <-
+           ActivityPub.Object.get_cached(pointer: invited_id) do
+      invite
+    else
+      _ -> nil
+    end
+  end
+
+  # nothing answers an `Accept`, as they had been let in already, so the join waiting here is settled once it is sent
+  defp accept_received_invite(person, actor, group, group_actor, %{data: data} = invite) do
+    with {:ok, _} = sent <-
+           ActivityPub.accept(%{
+             actor: actor,
+             object: invite,
+             to: [ActivityPub.Object.get_ap_id(data["actor"]), group_actor.ap_id]
+           }),
+         {:ok, group} <- settle_join(person, group, true) do
+      maybe_sync_remote_members(group, person)
+      sent
     end
   end
 
@@ -3812,6 +4065,53 @@ defmodule Bonfire.Classify.Categories do
     else
       _ ->
         {:no_federation_module_match, "an Undo of a Join of something that is no group of ours"}
+    end
+  end
+
+  # An invitation to a group hosted elsewhere, for each of our people it is addressed to by name: they are told, and may ask to join, which the group's own instance then decides on. Taken only from someone on that instance, which decides who there may invite (the rule Mobilizon has too).
+  def ap_receive_activity(inviter, %{data: %{"type" => "Invite"} = data}, group_object) do
+    with {:ok, %Category{} = group} <-
+           adapter_utils().get_or_fetch_character_by_ap_id(
+             ActivityPub.Object.get_ap_id(group_object)
+           ),
+         group = preload_group(group),
+         true <- not local?(group) || {:cancel, "an invitation from elsewhere to a group of ours"},
+         {:ok, inviter} <- adapter_utils().return_pointable(inviter),
+         inviter = repo().maybe_preload(inviter, character: [:peered]),
+         true <-
+           same_origin?(inviter, group) ||
+             {:cancel, "an invitation to a group from someone its instance does not vouch for"} do
+      # what is returned is linked to the `Invite`, which is how it is found when they join (`received_invite/2`)
+      maybe_apply(Bonfire.Invite.Links.Invitations, :local_invitees, [data], fallback_return: [])
+      |> Enum.map(&record_invitation_from_elsewhere(inviter, &1, group))
+      |> Enum.find({:ok, :skipped}, &match?({:ok, %{id: _}}, &1))
+    else
+      {:cancel, _} = cancelled -> cancelled
+      other -> error(other, "could not take an invitation to a group")
+    end
+  end
+
+  # The answer to an `Invite` we sent (by its id, or as Mobilizon's `Member` with that id: `object` is the `Invite` we hold), from the person it was sent to: accepting makes them a member, if they are still allowed to join.
+  def ap_receive_activity(actor, %{data: %{"type" => type}} = activity, %{
+        data: %{"type" => "Invite", "object" => group_ap_id} = invite
+      })
+      when type in ["Accept", "Reject"] do
+    with {:ok, person} <- adapter_utils().return_pointable(actor),
+         true <-
+           ActivityPub.Object.get_ap_id(activity.data["actor"]) in List.wrap(invite["to"]) ||
+             {:cancel, "an answer to an invitation from someone it was not sent to"},
+         {:ok, group_object} <-
+           ActivityPub.Actor.get_cached(ap_id: ActivityPub.Object.get_ap_id(group_ap_id)),
+         {:ok, group} <- group_from_ap_object(group_object, person) do
+      if type == "Accept" do
+        with {:ok, %{member: true}} = ok <- join_group(person, group) do
+          follow_as_member(person, group)
+          link_membership_records(ok, activity)
+        end
+      else
+        remove_invitation(person, group)
+        {:ok, group}
+      end
     end
   end
 
@@ -3923,6 +4223,24 @@ defmodule Bonfire.Classify.Categories do
 
   def ap_receive_activity(creator, activity, object),
     do: ap_receive_unrecognised(creator, activity, object)
+
+  defp record_invitation_from_elsewhere(inviter, person, group) do
+    invitations = maybe_module(Bonfire.Invite.Links.Invitations)
+
+    cond do
+      is_nil(invitations) or member?(person, group) ->
+        {:ok, :skipped}
+
+      existing = invitations.find(person, group) ->
+        {:ok, existing}
+
+      true ->
+        repo().transact_with(fn ->
+          with {:ok, _} <- grant_invitation(person, group),
+               do: invitations.record(inviter, person, group)
+        end)
+    end
+  end
 
   defp receive_leave(follower, group, activity, group_object) do
     with {:ok, _} = ok <- leave_group(follower, group) do
